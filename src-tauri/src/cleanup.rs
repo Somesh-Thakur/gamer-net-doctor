@@ -107,7 +107,17 @@ fn alive(pids: &[u32]) -> HashSet<u32> {
 
 /// Ask apps to close like clicking X (they can still show "Save changes?"). Waits up to 5 s.
 /// Returns (pid, exited).
+/// Tray apps with no normal window ignore WM_CLOSE but ship their own clean-exit switch.
+pub fn own_exit_args(exe: &str) -> Option<&'static [&'static str]> {
+    exe.eq_ignore_ascii_case("onedrive.exe").then_some(&["/shutdown"][..])
+}
+
 pub fn close_polite(pids: &[u32]) -> Vec<(u32, bool)> {
+    for p in snapshot_light().iter().filter(|p| pids.contains(&p.pid)) {
+        if let (Some(args), Some(path)) = (own_exit_args(&p.exe), &p.path) {
+            let _ = crate::shell::run(&path.to_string_lossy(), args);
+        }
+    }
     struct Ctx<'a> { pids: &'a [u32] }
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
         let ctx = unsafe { &*(lp.0 as *const Ctx) };
@@ -241,6 +251,11 @@ mod tests {
         for i in group(&snapshot(), &lists::bundled(), &crate::games::game_dirs()).iter().take(12) {
             println!("{:<28} {:>5.1}% {:>6} MB {:?} x{}", i.exe, i.cpu_pct, i.ram_mb, i.class, i.pids.len());
         }
+    }
+    #[test] fn tray_apps_use_their_own_exit_command() {
+        assert_eq!(own_exit_args("OneDrive.exe"), Some(&["/shutdown"][..]));
+        assert_eq!(own_exit_args("onedrive.exe"), Some(&["/shutdown"][..]));
+        assert_eq!(own_exit_args("chrome.exe"), None);
     }
     #[test] fn closable_drops_protected_and_self() {
         let mut game = p("x.exe", Some(r"D:\SteamLibrary\steamapps\common\X\x.exe")); game.pid = 1;
