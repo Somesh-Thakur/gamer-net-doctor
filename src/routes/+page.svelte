@@ -3,7 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import SignalPath, { type Hop } from "$lib/SignalPath.svelte";
   import Trace from "$lib/Trace.svelte";
-  import { app, goodToGame, type QuickResult } from "$lib/state.svelte";
+  import { app, goodToGame, type QuickResult, type RegionPing } from "$lib/state.svelte";
 
   type Progress = { phase: "ping" | "download" | "upload"; pct: number; live_mbps: number | null };
   let running = $state(false);
@@ -23,6 +23,7 @@
     });
     try {
       app.quick = await invoke<QuickResult>("quick_test");
+      app.myRegion = (await invoke<RegionPing | null>("my_region_ping")) ?? app.myRegion;
     } catch (e) {
       error = String(e);
     } finally {
@@ -34,7 +35,7 @@
   let hops = $derived.by((): Hop[] => {
     if (running) return [
       { label: "Your PC", state: "testing" }, { label: "WiFi and router", state: "testing" },
-      { label: "Internet", state: "testing" }, { label: "Game server", state: app.myRegion ? "idle" : "idle", detail: app.myRegion?.name ?? "Pick a region" },
+      { label: "Internet", state: "testing" }, { label: "Game server", state: "idle", detail: app.myRegion?.name ?? "Pick a region" },
     ];
     if (!q) return [
       { label: "Your PC", state: "idle" }, { label: "WiFi and router", state: "idle" },

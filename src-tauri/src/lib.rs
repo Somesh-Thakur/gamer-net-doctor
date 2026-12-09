@@ -1,5 +1,7 @@
 pub mod icmp;
 pub mod paths;
+pub mod regions;
+pub mod settings;
 pub mod speedtest;
 pub mod stats;
 
@@ -14,11 +16,40 @@ async fn quick_test(app: tauri::AppHandle) -> Result<speedtest::QuickResult, Str
     .map_err(|e| e.to_string())
 }
 
+/// Live Steam relay list; falls back to the copy bundled at build time.
+async fn load_regions() -> Vec<regions::Region> {
+    let live = async {
+        let c = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build().ok()?;
+        c.get(regions::SDR_URL).send().await.ok()?.text().await.ok()
+    }
+    .await;
+    let parsed = live.map(|t| regions::parse_sdr(&t)).unwrap_or_default();
+    if parsed.is_empty() { regions::parse_sdr(include_str!("../tests/fixtures/sdr_config.json")) } else { parsed }
+}
+
+#[tauri::command]
+async fn game_regions() -> Vec<regions::RegionPing> {
+    let r = load_regions().await;
+    tauri::async_runtime::spawn_blocking(move || regions::ping_all(&r)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_my_region(code: String) -> Result<(), String> {
+    settings::set("my_region", code.into()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn my_region_ping() -> Option<regions::RegionPing> {
+    let code = settings::get("my_region")?.as_str()?.to_string();
+    let r: Vec<_> = load_regions().await.into_iter().filter(|r| r.code == code).collect();
+    tauri::async_runtime::spawn_blocking(move || regions::ping_all(&r)).await.ok()?.pop()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![quick_test])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
