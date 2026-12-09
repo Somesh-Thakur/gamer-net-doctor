@@ -125,6 +125,7 @@ pub fn elevated_main() -> Option<i32> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, undo_all])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

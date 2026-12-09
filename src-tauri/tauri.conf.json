@@ -1,34 +1,52 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Gamer Net Doctor",
-  "version": "0.1.0",
-  "identifier": "com.gamernetdoctor.app",
-  "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../build"
-  },
-  "app": {
-    "windows": [
-      {
-        "title": "Gamer Net Doctor",
-        "width": 1100, "height": 720, "minWidth": 900, "minHeight": 600, "backgroundColor": "#0b0d12"
-      }
-    ],
-    "security": {
-      "csp": null
-    }
-  },
-  "bundle": {
-    "active": true,
-    "targets": ["nsis"],
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
-    ]
-  }
+    "$schema":  "https://schema.tauri.app/config/2",
+    "productName":  "Gamer Net Doctor",
+    "version":  "0.1.0",
+    "identifier":  "com.gamernetdoctor.app",
+    "build":  {
+                  "beforeDevCommand":  "npm run dev",
+                  "devUrl":  "http://localhost:1420",
+                  "beforeBuildCommand":  "npm run build",
+                  "frontendDist":  "../build"
+              },
+    "app":  {
+                "windows":  [
+                                {
+                                    "title":  "Gamer Net Doctor",
+                                    "width":  1100,
+                                    "height":  720,
+                                    "minWidth":  900,
+                                    "minHeight":  600,
+                                    "backgroundColor":  "#141a2e"
+                                }
+                            ],
+                "security":  {
+                                 "csp":  null
+                             }
+            },
+    "bundle":  {
+                   "active":  true,
+                   "targets":  [
+                                   "nsis"
+                               ],
+                   "icon":  [
+                                "icons/32x32.png",
+                                "icons/128x128.png",
+                                "icons/128x128@2x.png",
+                                "icons/icon.icns",
+                                "icons/icon.ico"
+                            ],
+                   "createUpdaterArtifacts":  true
+               },
+    "plugins":  {
+                    "updater":  {
+                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5MkQxNzY0QzZFMDk0OUMKUldTY2xPREdaQmN0MmVJMU1HeFh1WlRPWFh1d1hGQ2k0S1d6L3F6OUVqUFo0aWxzYVNxeTJnWTMK",
+                                    "endpoints":  [
+                                                      "https://github.com/OWNER/gamer-net-doctor/releases/latest/download/latest.json"
+                                                  ],
+                                    "windows":  {
+                                                    "installMode":  "passive"
+                                                }
+                                }
+                }
 }
