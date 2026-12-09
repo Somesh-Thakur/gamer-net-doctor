@@ -29,7 +29,11 @@ impl UndoLog {
     /// Temp file + rename, so a crash never leaves a half-written log.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        // Runs as admin: never write through a pre-planted file or link at the temp name.
+        let _ = std::fs::remove_file(&tmp);
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        std::io::Write::write_all(&mut f, &serde_json::to_vec_pretty(self)?)?;
+        drop(f);
         std::fs::rename(tmp, path)
     }
 }

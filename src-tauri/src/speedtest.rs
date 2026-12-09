@@ -154,12 +154,15 @@ async fn download(c: &reqwest::Client, base: &str, progress: Arc<dyn Fn(Progress
     for _ in 0..DOWN_STREAMS {
         let (c, base, bytes, busy) = (c.clone(), base.to_string(), bytes.clone(), busy.clone());
         tasks.push(tokio::spawn(async move {
-            let mut i = 0;
+            let (mut i, mut cap) = (0, DOWN_SIZES.len() - 1);
             while Instant::now() < end {
-                let size = DOWN_SIZES[i.min(DOWN_SIZES.len() - 1)];
+                let k = i.min(cap);
+                let size = DOWN_SIZES[k];
                 i += 1;
                 let Ok(mut resp) = c.get(format!("{base}/__down?bytes={size}")).send().await else { break };
                 if !resp.status().is_success() {
+                    // A busy IP may be refused big requests only: step down, give up only at the smallest size.
+                    if resp.status().as_u16() == 429 && k > 0 { cap = k - 1; continue; }
                     if resp.status().as_u16() == 429 { busy.store(true, Ordering::Relaxed); }
                     break;
                 }
@@ -232,7 +235,10 @@ mod tests {
     use super::*;
 
     /// Local HTTP server that answers every request with 429.
-    fn rate_limited_server() -> String {
+    fn rate_limited_server() -> String { server(|_| false) }
+
+    /// Local HTTP server: requests where `ok(request line)` is true get 200 + 1000 bytes, the rest 429.
+    fn server(ok: fn(&str) -> bool) -> String {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -243,12 +249,26 @@ mod tests {
                     let mut buf = [0u8; 2048];
                     while let Ok(n) = s.read(&mut buf) {
                         if n == 0 { break; }
-                        let _ = s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 17\r\n\r\nrate limited body");
+                        let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        let line = req.lines().next().unwrap_or("");
+                        let _ = if ok(line) {
+                            s.write_all(&[b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".as_slice(), &[0u8; 1000]].concat())
+                        } else {
+                            s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 17\r\n\r\nrate limited body")
+                        };
                     }
                 });
             }
         });
         format!("http://{addr}")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn big_chunks_refused_falls_back_to_small() {
+        // Cloudflare may refuse >=10 MB requests from a busy IP while serving 1 MB ones.
+        let base = server(|line| line.contains("bytes=1000000 "));
+        let r = download(&reqwest::Client::new(), &base, Arc::new(|_| {})).await;
+        assert!(matches!(r, Ok((m, _)) if m > 0.0), "{:?}", r.map(|x| x.0));
     }
 
     #[tokio::test(flavor = "multi_thread")]

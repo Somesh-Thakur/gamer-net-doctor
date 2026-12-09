@@ -48,7 +48,7 @@
 
 <section>
   <h1>Free up your PC before playing</h1>
-  <p class="muted">Apps we recommend closing are already ticked. Windows, drivers, anti-cheat, Discord and your games are never listed.</p>
+  <p class="muted">Apps we recommend closing are already ticked. Windows, drivers, anti-cheat, Discord, Steam and Epic games, and any game running fullscreen are never listed. Check the list if you play a windowed game from another launcher.</p>
 
   {#if items == null}
     <p>Checking what's running…</p>
