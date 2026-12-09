@@ -3,7 +3,7 @@
   export type Hop = { label: string; detail?: string; state: HopState };
   let { hops }: { hops: Hop[] } = $props();
   const word: Record<HopState, string> = {
-    idle: "Not tested", testing: "Testing", good: "OK", warn: "Weak", bad: "Problem", unknown: "Can't check",
+    idle: "Not tested", testing: "Testing", good: "OK", warn: "Minor issue", bad: "Problem", unknown: "Can't check",
   };
 </script>
 
