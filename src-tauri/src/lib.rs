@@ -1,3 +1,4 @@
+pub mod diagnose;
 pub mod elevate;
 pub mod games;
 pub mod icmp;
