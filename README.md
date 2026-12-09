@@ -1,7 +1,24 @@
+<div align="center">
+
 # Gamer Net Doctor
 
-A free Windows app that tells gamers **why** their connection is slow or laggy, fixes what software can fix, and explains the rest in plain words.
+**Find out why your game lags. Then fix it in one click.**
 
+A free, open-source Windows app for gamers: a speed test that shows lag spikes, a deep scan that finds and fixes connection problems, and a pre-game cleanup.
+
+[![Latest release](https://img.shields.io/github/v/release/Somesh-Thakur/gamer-net-doctor?label=download&color=7c5cff)](https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Somesh-Thakur/gamer-net-doctor/total?color=3ddc97)](https://github.com/Somesh-Thakur/gamer-net-doctor/releases)
+[![CI](https://github.com/Somesh-Thakur/gamer-net-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/Somesh-Thakur/gamer-net-doctor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-98a2c4)](LICENSE)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
+
+[**Website**](https://someshthakur.tech/gamer-net-doctor/) · [**Download for Windows**](https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest) · [Report a problem](https://github.com/Somesh-Thakur/gamer-net-doctor/issues)
+
+<img src="site/assets/home.png" width="860" alt="Gamer Net Doctor after a speed test: download, upload, ping, a live speed trace with amber lag-spike marks, and the path from your PC to the internet">
+
+</div>
+
+## What it does
 - **Speed test**: download, upload, ping, jitter, packet loss, and *lag under load* (bufferbloat), the thing that makes your game stutter while someone else downloads.
 - **Game regions**: real ping to Steam's relay servers around the world. Pick your region and every test checks it.
 - **Deep scan**: works out where the problem is (your PC, your WiFi, your router or your provider), then splits it into *We can fix this* and *You can fix this*.
@@ -9,11 +26,17 @@ A free Windows app that tells gamers **why** their connection is slow or laggy, 
 
 No account, no ads, no tracking. Nothing runs in the background when the window is closed.
 
+| A speed test that shows the lag | Pre-game cleanup |
+|---|---|
+| <img src="site/assets/live.png" alt="A speed test running with a live upload trace"> | <img src="site/assets/cleanup.png" alt="The cleanup screen listing apps with CPU and memory use"> |
+| **Deep scan** | **Ping to game regions** |
+| <img src="site/assets/scan.png" alt="The deep scan screen showing the path it checks"> | <img src="site/assets/regions.png" alt="Ping to Steam relay regions around the world"> |
+
 ## Download
 
 Get the latest `Gamer.Net.Doctor_x.y.z_x64-setup.exe` from [Releases](../../releases/latest). The app updates itself when a new version is out.
 
-**"Windows protected your PC"?** The app isn't code-signed yet (we've applied for free signing for open-source projects). Click **More info → Run anyway**.
+**"Windows protected your PC"?** The installer isn't code-signed yet. Click **More info**, then **Run anyway**. The code is all here to check, and every release is built from it by GitHub Actions.
 
 ## What each fix changes
 
@@ -53,10 +76,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 2. Bump `version` in `src-tauri/tauri.conf.json`, commit, then push a tag: `git tag v0.1.0; git push --tags`.
 
 GitHub Actions builds the installer and publishes it with the update manifest.
-
-## "Windows protected your PC"
-
-The installer isn't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**. The code is all here to check, and every release is built by GitHub Actions from this repo.
 
 ## License
 
