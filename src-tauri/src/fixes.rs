@@ -14,7 +14,7 @@ pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 #[serde(tag = "type")]
 pub enum UndoEntry {
     Dns { if_index: u32, previous: Vec<IpAddr>, was_dhcp: bool },
-    WifiPower { previous: (u32, u32) },
+    WifiPower { scheme: String, previous: (u32, u32) },
     PowerPlan { previous_guid: String },
 }
 
@@ -22,7 +22,7 @@ pub enum UndoEntry {
 pub struct UndoLog { pub entries: Vec<UndoEntry> }
 
 impl UndoLog {
-    /// Missing, empty or corrupt → empty log.
+    /// Missing, empty or corrupt â†’ empty log.
     pub fn load(path: &Path) -> UndoLog {
         std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
@@ -78,10 +78,21 @@ pub fn current_dns() -> Option<(u32, Vec<IpAddr>, bool)> {
 
 // ---- changing state (elevated helper) ----
 
-fn set_wifi_power(ac: u32, dc: u32) -> Result<(), String> {
-    shell::run("powercfg", &["/setacvalueindex", "SCHEME_CURRENT", WIFI_SUB, WIFI_POWER, &ac.to_string()])?;
-    shell::run("powercfg", &["/setdcvalueindex", "SCHEME_CURRENT", WIFI_SUB, WIFI_POWER, &dc.to_string()])?;
-    shell::run("powercfg", &["/setactive", "SCHEME_CURRENT"]).map(|_| ())
+/// Sets WiFi power saving on one specific plan, and re-applies it if that plan is active.
+fn set_wifi_power(scheme: &str, ac: u32, dc: u32) -> Result<(), String> {
+    shell::run("powercfg", &["/setacvalueindex", scheme, WIFI_SUB, WIFI_POWER, &ac.to_string()])?;
+    shell::run("powercfg", &["/setdcvalueindex", scheme, WIFI_SUB, WIFI_POWER, &dc.to_string()])?;
+    if active_scheme().as_deref() == Some(scheme) { shell::run("powercfg", &["/setactive", scheme])?; }
+    Ok(())
+}
+
+fn label(f: &Fix) -> &'static str {
+    match f {
+        Fix::SetDns { .. } => "Faster DNS",
+        Fix::DisableWifiPowerSaving => "WiFi power saving",
+        Fix::SetPowerPlanBalanced => "Power plan",
+        Fix::CloseApps { .. } => "Close apps",
+    }
 }
 
 fn set_dns(if_index: u32, servers: &[IpAddr]) -> Result<(), String> {
@@ -101,7 +112,10 @@ fn apply_one(fix: &Fix, log: &mut UndoLog, path: &Path) -> Result<String, String
             let (if_index, previous, is_static) = current_dns().ok_or("couldn't read current DNS")?;
             (UndoEntry::Dns { if_index, previous, was_dhcp: !is_static }, "Switched to faster DNS")
         }
-        Fix::DisableWifiPowerSaving => (UndoEntry::WifiPower { previous: wifi_power_index().ok_or("couldn't read WiFi power setting")? }, "Turned off WiFi power saving"),
+        Fix::DisableWifiPowerSaving => (
+            UndoEntry::WifiPower { scheme: active_scheme().ok_or("couldn't read power plan")?, previous: wifi_power_index().ok_or("couldn't read WiFi power setting")? },
+            "Turned off WiFi power saving",
+        ),
         Fix::SetPowerPlanBalanced => (UndoEntry::PowerPlan { previous_guid: active_scheme().ok_or("couldn't read power plan")? }, "Switched from power saver to Balanced"),
         Fix::CloseApps { .. } => return Err("apps are closed by the main app".into()),
     };
@@ -112,21 +126,55 @@ fn apply_one(fix: &Fix, log: &mut UndoLog, path: &Path) -> Result<String, String
             let UndoEntry::Dns { if_index, .. } = log.entries.last().unwrap() else { unreachable!() };
             set_dns(*if_index, &[*primary, *secondary])?
         }
-        Fix::DisableWifiPowerSaving => set_wifi_power(0, 0)?,
+        Fix::DisableWifiPowerSaving => {
+            let UndoEntry::WifiPower { scheme, .. } = log.entries.last().unwrap() else { unreachable!() };
+            set_wifi_power(&scheme.clone(), 0, 0)?
+        }
         Fix::SetPowerPlanBalanced => shell::run("powercfg", &["/setactive", BALANCED]).map(|_| ())?,
         Fix::CloseApps { .. } => unreachable!(),
     }
     Ok(label.into())
 }
 
+/// The elevated helper only reads/writes `...\GamerNetDoctor\undo.json`, never through a link.
+pub fn valid_undo_path(p: &Path) -> bool {
+    let named = p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("undo.json"))
+        && p.parent().and_then(|d| d.file_name()).is_some_and(|n| n.eq_ignore_ascii_case(crate::paths::APP_DIR));
+    let not_link = |q: &Path| std::fs::symlink_metadata(q).map(|m| !m.file_type().is_symlink()).unwrap_or(true);
+    named && not_link(p) && p.parent().is_some_and(not_link)
+}
+
+/// The elevated helper only sets DNS servers from the known public pairs.
+fn valid_fix(f: &Fix) -> bool {
+    match f {
+        Fix::SetDns { primary, secondary } => crate::diagnose::DNS_PAIRS.iter().any(|(p, s)| *p == primary.to_string() && *s == secondary.to_string()),
+        _ => true,
+    }
+}
+
+/// Apply in a safe order: power plan before WiFi power (the WiFi setting lives inside the active plan).
+pub fn ordered(fixes: &[Fix]) -> Vec<Fix> {
+    let mut v = fixes.to_vec();
+    v.sort_by_key(|f| match f { Fix::SetPowerPlanBalanced => 0, Fix::DisableWifiPowerSaving => 1, _ => 2 });
+    v
+}
+
 /// Runs inside the elevated helper.
 pub fn apply(input: ApplyInput) -> ApplyReport {
-    let mut log = UndoLog::load(&input.undo_path);
     let mut r = ApplyReport::default();
-    for f in &input.fixes {
+    if !valid_undo_path(&input.undo_path) {
+        r.failed.push(("all fixes".into(), "refused: unexpected undo file location".into()));
+        return r;
+    }
+    let mut log = UndoLog::load(&input.undo_path);
+    for f in &ordered(&input.fixes) {
+        if !valid_fix(f) {
+            r.failed.push((label(f).into(), "refused: not one of the known DNS providers".into()));
+            continue;
+        }
         match apply_one(f, &mut log, &input.undo_path) {
             Ok(label) => r.applied.push(label),
-            Err(e) => r.failed.push((format!("{f:?}"), e)),
+            Err(e) => r.failed.push((label(f).into(), e)),
         }
     }
     r
@@ -134,12 +182,16 @@ pub fn apply(input: ApplyInput) -> ApplyReport {
 
 /// Runs inside the elevated helper. Restores newest first, then clears the log.
 pub fn undo_all(undo_path: PathBuf) -> ApplyReport {
-    let log = UndoLog::load(&undo_path);
     let mut r = ApplyReport::default();
+    if !valid_undo_path(&undo_path) {
+        r.failed.push(("undo".into(), "refused: unexpected undo file location".into()));
+        return r;
+    }
+    let log = UndoLog::load(&undo_path);
     for e in log.entries.iter().rev() {
         let res = match e {
             UndoEntry::Dns { if_index, previous, was_dhcp } => set_dns(*if_index, if *was_dhcp { &[] } else { previous }).map(|_| "Restored your DNS"),
-            UndoEntry::WifiPower { previous: (ac, dc) } => set_wifi_power(*ac, *dc).map(|_| "Restored WiFi power saving"),
+            UndoEntry::WifiPower { scheme, previous: (ac, dc) } => set_wifi_power(scheme, *ac, *dc).map(|_| "Restored WiFi power saving"),
             UndoEntry::PowerPlan { previous_guid } => shell::run("powercfg", &["/setactive", previous_guid]).map(|_| "Restored your power plan"),
         };
         match res {
@@ -218,6 +270,23 @@ mod tests {
         assert!(active_scheme().is_some());
         assert!(wifi_power_index().is_some());
     }
+    #[test] fn helper_accepts_only_app_undo_path() {
+        assert!(valid_undo_path(&tmp("ok").parent().unwrap().parent().unwrap().join("GamerNetDoctor").join("undo.json")));
+        assert!(!valid_undo_path(std::path::Path::new(r"C:\Windows\System32\drivers\etc\hosts")));
+        assert!(!valid_undo_path(std::path::Path::new(r"C:\x\GamerNetDoctor\evil.json")));
+        assert!(!valid_undo_path(std::path::Path::new(r"C:\x\Other\undo.json")));
+    }
+    #[test] fn helper_rejects_unknown_dns_and_bad_path() {
+        let r = apply(ApplyInput { fixes: vec![Fix::SetDns { primary: "6.6.6.6".parse().unwrap(), secondary: "6.6.6.7".parse().unwrap() }], undo_path: tmp("dns").parent().unwrap().join("x").join("GamerNetDoctor").join("undo.json") });
+        assert!(r.applied.is_empty() && r.failed.len() == 1);
+        let r = apply(ApplyInput { fixes: vec![Fix::SetPowerPlanBalanced], undo_path: r"C:\Windows\evil.json".into() });
+        assert!(r.applied.is_empty() && r.failed.len() == 1);
+    }
+    #[test] fn power_plan_applied_before_wifi_power() {
+        let o = ordered(&[Fix::DisableWifiPowerSaving, Fix::SetDns { primary: "1.1.1.1".parse().unwrap(), secondary: "1.0.0.1".parse().unwrap() }, Fix::SetPowerPlanBalanced]);
+        assert_eq!(o[0], Fix::SetPowerPlanBalanced);
+        assert_eq!(o[1], Fix::DisableWifiPowerSaving);
+    }
     #[test] fn undo_missing_file_is_empty() { assert!(UndoLog::load(&tmp("missing")).entries.is_empty()); }
     #[test] fn undo_corrupt_file_is_empty() {
         let p = tmp("corrupt"); std::fs::write(&p, "{not json").unwrap();
@@ -227,7 +296,7 @@ mod tests {
     }
     #[test] fn undo_roundtrip() {
         let p = tmp("roundtrip");
-        let log = UndoLog { entries: vec![UndoEntry::PowerPlan { previous_guid: "abc".into() }, UndoEntry::WifiPower { previous: (2, 3) }] };
+        let log = UndoLog { entries: vec![UndoEntry::PowerPlan { previous_guid: "abc".into() }, UndoEntry::WifiPower { scheme: "s".into(), previous: (2, 3) }] };
         log.save(&p).unwrap();
         assert_eq!(UndoLog::load(&p), log);
     }

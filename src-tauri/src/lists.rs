@@ -29,14 +29,19 @@ pub fn from_cache_or_bundled(cache: Option<&str>) -> ProcessLists {
     cache.and_then(parse).unwrap_or_else(bundled)
 }
 
+/// Where to refresh the lists from. None while the repo is still the placeholder: someone else
+/// could own that GitHub account, and these lists decide which apps may be closed.
+pub fn remote_url(repo: &str) -> Option<String> {
+    (!repo.starts_with("OWNER/")).then(|| format!("https://raw.githubusercontent.com/{repo}/main/lists/process-lists.json"))
+}
+
 /// Cached copy if < 24 h old, else fetch from GitHub (5 s), else last cache, else bundled.
 pub async fn load() -> ProcessLists {
     let cache = paths::app_dir().join("process-lists.json");
     let fresh = std::fs::metadata(&cache)
         .and_then(|m| m.modified())
         .is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or(MAX_AGE) < MAX_AGE);
-    if !fresh {
-        let url = format!("https://raw.githubusercontent.com/{GITHUB_REPO}/main/lists/process-lists.json");
+    if let (false, Some(url)) = (fresh, remote_url(GITHUB_REPO)) {
         let fetched = async {
             let c = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().ok()?;
             let r = c.get(url).send().await.ok()?.error_for_status().ok()?;
@@ -63,6 +68,11 @@ mod tests {
     fn lists_bad_cache_falls_back() {
         let l = from_cache_or_bundled(Some("{garbage"));
         assert_eq!(l.never_touch, bundled().never_touch);
+    }
+    #[test]
+    fn placeholder_repo_is_never_fetched() {
+        assert_eq!(remote_url("OWNER/gamer-net-doctor"), None);
+        assert_eq!(remote_url("someone/gamer-net-doctor").as_deref(), Some("https://raw.githubusercontent.com/someone/gamer-net-doctor/main/lists/process-lists.json"));
     }
     #[test]
     fn lists_are_lowercased() {
