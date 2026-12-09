@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamer Net Doctor: find out why your game lags, then fix it</title>
+<meta name="description" content="A free, open-source Windows app for gamers. A speed test that shows lag spikes, a deep scan that finds and fixes connection problems, and a pre-game cleanup.">
+<meta property="og:title" content="Gamer Net Doctor">
+<meta property="og:description" content="Find out why your game lags. Then fix it in one click. Free and open source for Windows.">
+<meta property="og:image" content="https://someshthakur.tech/gamer-net-doctor/assets/home.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0c0f1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='3' fill='%237c5cff'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Chakra Petch"; font-weight: 600; font-display: swap; src: url(assets/fonts/chakra-petch-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(assets/fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url(assets/fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+:root {
+  --bg: #0c0f1e; --surface: rgb(255 255 255 / 0.045); --surface-hi: rgb(255 255 255 / 0.08); --line: rgb(255 255 255 / 0.09);
+  --text: #eef1fb; --muted: #98a2c4; --action: #7c5cff; --action-hi: #9a82ff; --good: #3ddc97; --warn: #ffb547;
+  --display: "Chakra Petch", system-ui, sans-serif; --body: "Barlow", system-ui, sans-serif; --radius: 18px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text); font: 400 17px/1.6 var(--body); -webkit-font-smoothing: antialiased;
+  background-image: radial-gradient(60rem 36rem at 70% -8rem, rgb(124 92 255 / 0.22), transparent 70%);
+  background-repeat: no-repeat;
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.08; margin: 0; letter-spacing: -0.015em; }
+p { margin: 0; }
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+:focus-visible { outline: 2px solid var(--action-hi); outline-offset: 3px; border-radius: 6px; }
+.skip { position: absolute; left: -999px; top: 0.75rem; background: var(--action); color: #fff; padding: 0.5rem 1rem; border-radius: 999px; z-index: 10; }
+.skip:focus { left: 1rem; }
+.wrap { width: min(1120px, 100% - 3rem); margin-inline: auto; }
+.muted { color: var(--muted); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; border-radius: 999px; border: 1px solid transparent;
+  padding: 0.85rem 1.6rem; font-family: var(--display); font-weight: 600; font-size: 1.02rem; transition: background 140ms, border-color 140ms, transform 140ms;
+}
+.btn:active { transform: scale(0.98); }
+.btn.primary { background: var(--action); color: #fff; }
+.btn.primary:hover { background: var(--action-hi); }
+.btn.ghost { background: var(--surface); border-color: var(--line); }
+.btn.ghost:hover { background: var(--surface-hi); border-color: var(--action-hi); }
+.btn small { font-family: var(--body); font-weight: 500; font-size: 0.85rem; opacity: 0.8; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+
+header.top { display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 0; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-family: var(--display); font-weight: 600; text-decoration: none; }
+.mark { width: 12px; height: 12px; border-radius: 3px; background: var(--action); box-shadow: 0 0 0 4px rgb(124 92 255 / 0.25); }
+.top nav { display: flex; align-items: center; gap: 0.5rem; }
+.top nav a.link { color: var(--muted); text-decoration: none; padding: 0.5rem 0.9rem; border-radius: 999px; }
+.top nav a.link:hover { color: var(--text); background: var(--surface); }
+.top .btn { padding: 0.55rem 1.1rem; font-size: 0.95rem; }
+
+.hero { padding: 4.5rem 0 0; position: relative; }
+.hero h1 { font-size: clamp(2.5rem, 6vw, 4.8rem); max-width: 20ch; }
+.hero h1 span { display: block; color: var(--muted); }
+.hero .lede { font-size: 1.2rem; color: var(--muted); max-width: 46ch; margin-top: 1.4rem; }
+.cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+.fine { margin-top: 1rem; font-size: 0.92rem; color: var(--muted); }
+
+.stage { position: relative; margin-top: 4rem; }
+.trace { position: absolute; inset: auto -6% 8% -6%; width: 112%; height: 46%; overflow: visible; pointer-events: none; }
+.trace .line { fill: none; stroke: var(--good); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 2.4s 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+.trace .area { fill: url(#g); opacity: 0; animation: fade 1.2s 1.6s forwards; }
+.trace .tick { stroke: var(--warn); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0; animation: fade 0.3s forwards; }
+.shot {
+  position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+  box-shadow: 0 40px 90px -20px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(124 92 255 / 0.12);
+}
+.stage .shot { width: min(940px, 100%); margin-left: auto; }
+
+section.feature { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3.5rem; align-items: center; padding: 6rem 0 0; }
+section.feature.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+section.feature.flip .copy { order: 2; }
+.feature h2 { font-size: clamp(1.8rem, 3.4vw, 2.6rem); max-width: 18ch; }
+.feature .copy p { color: var(--muted); margin-top: 1rem; max-width: 46ch; font-size: 1.08rem; }
+.feature ul { margin: 1.25rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.55rem; }
+.feature li { padding-left: 1.4rem; position: relative; }
+.feature li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.legend { display: flex; gap: 1.25rem; margin-top: 1.25rem; font-size: 0.92rem; color: var(--muted); }
+.legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 0.45rem; }
+
+.path { margin-top: 1.4rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+.path div { position: relative; padding-top: 1.4rem; font-size: 0.92rem; }
+.path div::before { content: ""; position: absolute; top: 0; left: 0; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--c, var(--good)); background: var(--c, var(--good)); }
+.path div::after { content: ""; position: absolute; top: 6px; left: 18px; right: 4px; height: 2px; background: var(--c, var(--good)); }
+.path div:last-child::after { display: none; }
+.path b { display: block; font-family: var(--display); font-weight: 600; }
+.path span { color: var(--muted); }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
+.split > div { padding: 1.2rem 1.3rem; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.split h3 { font-size: 1.05rem; }
+.split p { margin-top: 0.4rem !important; font-size: 0.98rem !important; }
+
+.trust { padding: 7rem 0 0; }
+.trust h2 { font-size: clamp(1.8rem, 3.4vw, 2.6rem); }
+.trust dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 2rem 0 0; border-top: 1px solid var(--line); }
+.trust dl div { padding: 1.5rem 1.5rem 0 0; }
+.trust dl div + div { padding-left: 1.5rem; border-left: 1px solid var(--line); }
+.trust dt { font-family: var(--display); font-weight: 600; font-size: 1.1rem; }
+.trust dd { margin: 0.5rem 0 0; color: var(--muted); }
+
+.download { margin: 7rem 0 0; padding: 3rem; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; position: relative; overflow: hidden; }
+.download::before { content: ""; position: absolute; inset: -40% -10% auto auto; width: 30rem; height: 30rem; background: radial-gradient(closest-side, rgb(124 92 255 / 0.25), transparent); pointer-events: none; }
+.download h2 { font-size: clamp(1.9rem, 3.6vw, 2.8rem); }
+.download .copy p { color: var(--muted); margin-top: 0.9rem; }
+.download .cta { margin-top: 1.6rem; }
+.notes { display: grid; gap: 1rem; font-size: 0.95rem; position: relative; }
+.notes div { padding: 1rem 1.2rem; border-radius: 14px; background: rgb(0 0 0 / 0.18); border: 1px solid var(--line); }
+.notes b { display: block; font-family: var(--display); font-weight: 600; margin-bottom: 0.25rem; }
+.notes p { color: var(--muted); }
+
+footer { padding: 4rem 0 3rem; margin-top: 6rem; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; color: var(--muted); font-size: 0.95rem; }
+footer a { color: var(--text); text-decoration: none; }
+footer a:hover { text-decoration: underline; }
+footer nav { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fade { to { opacity: 1; } }
+@media (max-width: 900px) {
+  section.feature, section.feature.flip { grid-template-columns: 1fr; gap: 2rem; padding-top: 4.5rem; }
+  section.feature.flip .copy { order: 0; }
+  .trust dl { grid-template-columns: 1fr; }
+  .trust dl div, .trust dl div + div { padding: 1.25rem 0; border-left: 0; border-bottom: 1px solid var(--line); }
+  .download { grid-template-columns: 1fr; padding: 2rem 1.5rem; }
+}
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .wrap { width: min(1120px, 100% - 2rem); }
+  .top nav a.link { display: none; }
+  .hero { padding-top: 2.5rem; }
+  .stage { margin-top: 2.5rem; }
+  .split { grid-template-columns: 1fr; }
+  .path { grid-template-columns: repeat(2, 1fr); row-gap: 1.25rem; }
+  .path div:nth-child(2)::after { display: none; }
+  .cta .btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .trace .line { animation: none; stroke-dashoffset: 0; }
+  .trace .area, .trace .tick { animation: none; opacity: 1; }
+  .btn { transition: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true"></span>Gamer Net Doctor</a>
+    <nav aria-label="Main">
+      <a class="link" href="#features">Features</a>
+      <a class="link" href="https://github.com/Somesh-Thakur/gamer-net-doctor">GitHub</a>
+      <a class="btn primary" href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title">Find out why your game lags. <span>Then fix it in one click.</span></h1>
+      <p class="lede">A speed test built for gamers. When the numbers look bad, the deep scan finds the cause, fixes what it can and tells you what only you can change.</p>
+      <div class="cta">
+        <a class="btn primary dl" href="https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10 4.5v7H3zm8-1.2L21 3v8.5H11zM3 12.5h7v7l-7-1zm8 0h10V21l-10-1.4z"/></svg>
+          <span class="dl-label">Download for Windows</span>
+        </a>
+        <a class="btn ghost" href="https://github.com/Somesh-Thakur/gamer-net-doctor">View the source</a>
+      </div>
+      <p class="fine">Free and open source. No account, no ads.</p>
+
+      <div class="stage">
+        <svg class="trace" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc97" stop-opacity="0.22"/><stop offset="1" stop-color="#3ddc97" stop-opacity="0"/></linearGradient></defs>
+          <path class="area" d="M0 190 L60 186 L110 150 L150 120 L200 112 L260 96 L330 92 L400 88 L470 94 L540 86 L610 90 L680 84 L750 92 L820 86 L890 90 L960 84 L1000 86 L1000 200 L0 200Z"/>
+          <path class="line" pathLength="1" d="M0 190 L60 186 L110 150 L150 120 L200 112 L260 96 L330 92 L400 88 L470 94 L540 86 L610 90 L680 84 L750 92 L820 86 L890 90 L960 84 L1000 86"/>
+          <g>
+            <line class="tick" style="animation-delay:1.1s" x1="230" x2="230" y1="200" y2="176"/>
+            <line class="tick" style="animation-delay:1.3s" x1="310" x2="310" y1="200" y2="176"/>
+            <line class="tick" style="animation-delay:1.6s" x1="455" x2="455" y1="200" y2="176"/>
+            <line class="tick" style="animation-delay:2.1s" x1="720" x2="720" y1="200" y2="176"/>
+            <line class="tick" style="animation-delay:2.3s" x1="790" x2="790" y1="200" y2="176"/>
+          </g>
+        </svg>
+        <div class="shot">
+          <img src="assets/home.png" width="1099" height="720" alt="Gamer Net Doctor after a speed test: 244 Mbps download, 317 Mbps upload, 30 ms ping, a live speed trace with amber lag-spike marks, and the path from your PC to the internet with the problem highlighted.">
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="features" aria-labelledby="f1">
+      <div class="copy">
+        <h2 id="f1">A speed test that shows the lag</h2>
+        <p>Most speed tests give you one number. This one draws your speed live and marks every moment your ping jumped while it downloaded. That's the lag you feel in a match, even when the speed looks fine.</p>
+        <div class="legend"><span><i style="background:var(--good)"></i>Your speed</span><span><i style="background:var(--warn)"></i>Lag spikes</span></div>
+        <ul>
+          <li>Download, upload, ping, jitter and packet loss</li>
+          <li>Lag under load, graded A to F</li>
+          <li>Ping to the game region you play on</li>
+        </ul>
+      </div>
+      <div class="shot"><img src="assets/live.png" width="1099" height="720" loading="lazy" alt="A test in progress: upload measured live at 266 Mbps, with ping and download already done."></div>
+    </section>
+
+    <section class="feature flip" aria-labelledby="f2">
+      <div class="copy">
+        <h2 id="f2">The deep scan finds it, fixes it and can undo it</h2>
+        <p>It checks every stop between you and the game: your PC, WiFi, router and internet provider. Then it splits what it finds.</p>
+        <div class="split">
+          <div><h3>Fixed for you</h3><p>A slow DNS, WiFi power saving, a power-saver plan and background apps eating your internet.</p></div>
+          <div><h3>Steps for you</h3><p>Weak WiFi, a crowded channel, an old driver, or lag that starts at your provider.</p></div>
+        </div>
+        <p>Every change is recorded, and one click puts it all back.</p>
+      </div>
+      <div>
+        <div class="shot"><img src="assets/scan.png" width="1099" height="720" loading="lazy" alt="The deep scan screen showing the path it checks, from your PC through WiFi and router to your internet provider."></div>
+        <div class="path" aria-hidden="true">
+          <div><b>Your PC</b><span>OK</span></div>
+          <div><b>WiFi</b><span>OK</span></div>
+          <div style="--c:var(--warn)"><b>Router</b><span>Lag under load</span></div>
+          <div style="--c:var(--line)"><b>Provider</b><span>Checking</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" aria-labelledby="f3">
+      <div class="copy">
+        <h2 id="f3">Clear the decks before you queue</h2>
+        <p>See what's eating your CPU, memory and internet, and close it with one click. Apps get a polite close, so anything with unsaved work asks you first.</p>
+        <ul>
+          <li>Never touches your game, anti-cheat, Discord or Windows</li>
+          <li>Launchers stay open while a game is running</li>
+          <li>Force close only when you ask for it</li>
+        </ul>
+      </div>
+      <div class="shot"><img src="assets/cleanup.png" width="1099" height="720" loading="lazy" alt="The cleanup screen listing apps with their CPU and memory use, with recommended ones ticked and a button to close four apps and free 3.3 GB."></div>
+    </section>
+
+    <section class="feature flip" aria-labelledby="f4">
+      <div class="copy">
+        <h2 id="f4">Know your ping before you pick a server</h2>
+        <p>Ping and packet loss to Steam's relay servers around the world, which many online games use. Set your region and every speed test checks it too.</p>
+      </div>
+      <div class="shot"><img src="assets/regions.png" width="1099" height="720" loading="lazy" alt="The regions screen listing ping to game regions, from 33 ms to Mumbai up to 178 ms to London."></div>
+    </section>
+
+    <section class="trust" aria-labelledby="t">
+      <h2 id="t">What it does with your PC</h2>
+      <dl>
+        <div><dt>Asks before it changes anything</dt><dd>It only asks for admin when you start a deep scan or apply fixes. Say no and nothing changes.</dd></div>
+        <div><dt>Every fix can be undone</dt><dd>Your old settings are saved before each change, and Undo restores them, even after a restart.</dd></div>
+        <div><dt>Nothing hidden</dt><dd>The full code is on GitHub, and every installer is built from it by GitHub Actions. No account, no tracking.</dd></div>
+      </dl>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="d">
+      <div class="copy">
+        <h2 id="d">Get Gamer Net Doctor</h2>
+        <p>Free for good. It updates itself when a new version comes out.</p>
+        <div class="cta">
+          <a class="btn primary dl" href="https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10 4.5v7H3zm8-1.2L21 3v8.5H11zM3 12.5h7v7l-7-1zm8 0h10V21l-10-1.4z"/></svg>
+            <span class="dl-label">Download for Windows</span>
+          </a>
+          <a class="btn ghost" href="https://github.com/Somesh-Thakur/gamer-net-doctor/releases">All releases</a>
+        </div>
+        <p class="fine dl-meta">Windows 11, 64-bit (tested). Windows 10 should work too.</p>
+      </div>
+      <div class="notes">
+        <div><b>If Windows warns you</b><p>The installer isn't code-signed yet, so SmartScreen may say "Windows protected your PC". Click More info, then Run anyway.</p></div>
+        <div><b>Build it yourself</b><p>Prefer to compile it? The README on GitHub has the steps.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Gamer Net Doctor is open source under the MIT license. Made by <a href="https://someshthakur.tech/">Somesh Thakur</a>.</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/Somesh-Thakur/gamer-net-doctor">GitHub</a>
+      <a href="https://github.com/Somesh-Thakur/gamer-net-doctor/issues">Report a problem</a>
+      <a href="https://github.com/Somesh-Thakur/gamer-net-doctor/releases">Releases</a>
+    </nav>
+  </footer>
+</div>
+<script>
+// Point the download buttons straight at the newest installer; the releases page stays as the fallback.
+fetch("https://api.github.com/repos/Somesh-Thakur/gamer-net-doctor/releases/latest")
+  .then((r) => (r.ok ? r.json() : Promise.reject()))
+  .then((rel) => {
+    const exe = rel.assets.find((a) => /-setup\.exe$/i.test(a.name));
+    if (!exe) return;
+    const mb = (exe.size / 1048576).toFixed(1);
+    document.querySelectorAll("a.dl").forEach((a) => {
+      a.href = exe.browser_download_url;
+      a.querySelector(".dl-label").innerHTML = `Download for Windows <small>${rel.tag_name}, ${mb} MB</small>`;
+    });
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>
