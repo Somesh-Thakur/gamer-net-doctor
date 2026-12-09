@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="static/logo.svg" width="96" alt="Gamer Net Doctor logo">
+
 # Gamer Net Doctor
 
 **Find out why your game lags. Then fix it in one click.**
