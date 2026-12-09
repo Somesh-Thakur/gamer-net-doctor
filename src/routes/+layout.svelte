@@ -27,7 +27,7 @@
 </script>
 
 <header data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region><span class="mark" aria-hidden="true"></span>Gamer Net Doctor</span>
+  <span class="brand" data-tauri-drag-region><img class="mark" src="/logo.svg" alt="" />Gamer Net Doctor</span>
   <div class="ctl">
     <button aria-label="Minimise" onclick={() => win.minimize()}>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" /></svg>
@@ -57,7 +57,7 @@
 <style>
   header { height: 44px; display: flex; align-items: center; justify-content: space-between; padding-left: 1.1rem; user-select: none; }
   .brand { display: flex; align-items: center; gap: 0.55rem; font-family: var(--display); font-weight: 600; font-size: 0.92rem; color: var(--muted); letter-spacing: 0.02em; }
-  .mark { width: 10px; height: 10px; border-radius: 3px; background: var(--action); box-shadow: 0 0 0 3px rgb(124 92 255 / 0.25); }
+  .mark { width: 18px; height: 18px; }
   .ctl { display: flex; height: 100%; }
   .ctl button { width: 46px; height: 100%; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; }
   .ctl button:hover { background: var(--surface-hi); color: var(--text); }

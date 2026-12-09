@@ -26,6 +26,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Gamer Net Doctor ${{ github.ref_name }}"
-          releaseBody: "Download the setup .exe below. Windows may warn that the app is unrecognised until code signing is approved: click More info → Run anyway."
+          releaseBody: "Download the setup .exe below. The installer isn't code-signed yet, so Windows may warn you: click **More info**, then **Run anyway**.\n\n▶ **[Watch the 21-second demo](https://someshthakur.tech/gamer-net-doctor/#demo)** · [Website](https://someshthakur.tech/gamer-net-doctor/)"
           releaseDraft: false
           includeUpdaterJson: true
