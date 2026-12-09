@@ -1,0 +1,7 @@
+﻿{
+	"FormatVersion": 0,
+	"DisplayName": "Fortnite",
+	"InstallLocation": "E:\\Epic Games\\Fortnite",
+	"LaunchExecutable": "FortniteGame/Binaries/Win64/FortniteLauncher.exe",
+	"AppName": "Fortnite"
+}

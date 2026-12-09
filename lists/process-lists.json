@@ -1,0 +1,26 @@
+{
+  "never_touch": [
+    "system", "registry", "memory compression", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe",
+    "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "dwm.exe", "explorer.exe", "fontdrvhost.exe",
+    "sihost.exe", "ctfmon.exe", "taskhostw.exe", "runtimebroker.exe", "searchhost.exe", "searchindexer.exe",
+    "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe", "audiodg.exe",
+    "spoolsv.exe", "conhost.exe", "dllhost.exe", "wudfhost.exe", "applicationframehost.exe",
+    "msmpeng.exe", "nissrv.exe", "mpdefendercoreservice.exe", "securityhealthservice.exe",
+    "securityhealthsystray.exe", "smartscreen.exe", "msedgewebview2.exe", "gamer-net-doctor.exe",
+    "discord.exe", "nvcontainer.exe", "nvdisplay.container.exe", "radeonsoftware.exe", "amdrsserv.exe",
+    "igfxem.exe", "rtkauduservice64.exe", "riotclientservices.exe", "obs64.exe"
+  ],
+  "anti_cheat": [
+    "vgc.exe", "vgtray.exe", "easyanticheat.exe", "easyanticheat_eos.exe", "eac_launcher.exe",
+    "beservice.exe", "beservice_x64.exe", "faceit.exe", "faceitclient.exe", "faceitservice.exe"
+  ],
+  "suggest_close": [
+    "onedrive.exe", "dropbox.exe", "googledrivefs.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+    "opera.exe", "brave.exe", "ms-teams.exe", "teams.exe", "slack.exe", "creative cloud.exe",
+    "ccxprocess.exe", "qbittorrent.exe", "utorrent.exe", "bittorrent.exe", "idman.exe"
+  ],
+  "launchers": [
+    "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "battle.net.exe", "eadesktop.exe",
+    "origin.exe", "upc.exe"
+  ]
+}
