@@ -4,6 +4,7 @@ pub mod regions;
 pub mod settings;
 pub mod speedtest;
 pub mod stats;
+pub mod wifi;
 
 use tauri::Emitter;
 
