@@ -15,6 +15,10 @@
   let after = $state<QuickResult | null>(null);
   let error = $state<string | null>(null);
   let undoMsg = $state<string | null>(null);
+  // Undo stays reachable whenever changes are recorded, even after a restart or a failed re-test.
+  let canUndo = $state(false);
+  const refreshUndo = async () => { canUndo = await invoke<boolean>("can_undo").catch(() => false); };
+  refreshUndo();
 
   const steps = [
     { id: "apps", label: "Checking which apps use your internet", note: "Windows asks for permission so we can measure each app" },
@@ -46,25 +50,28 @@
   let chosen = $derived(fixable.filter((f) => picked[f.id]));
 
   async function fixAll() {
-    phase = "fixing"; error = null;
+    phase = "fixing"; error = null; report = null;
     try {
       report = await invoke<ApplyReport>("fix_all", { fixes: chosen.map((f) => fixOf(f.action)) });
       after = await invoke<QuickResult>("quick_test");
       app.quick = after;
       phase = "after";
     } catch (e) {
-      error = String(e) === "cancelled, nothing changed" ? "You said no to the Windows permission prompt, so nothing was changed." : String(e);
+      const msg = String(e) === "cancelled, nothing changed" ? "You said no to the Windows permission prompt, so nothing was changed." : String(e);
+      error = report ? `Fixes applied, but the speed test afterwards failed: ${msg}. If your connection got worse, use Undo below.` : msg;
       phase = "results";
     }
+    await refreshUndo();
   }
 
   async function undo() {
     try {
       const r = await invoke<ApplyReport>("undo_all");
-      undoMsg = r.failed.length ? `Couldn't undo: ${r.failed.map((f) => f[1]).join("; ")}` : r.applied.join(". ") + ".";
+      undoMsg = r.failed.length ? `Couldn't undo: ${r.failed.map((f) => f[1]).join("; ")}` : r.applied.length ? r.applied.join(". ") + "." : "Nothing to undo.";
     } catch (e) {
       undoMsg = String(e) === "cancelled, nothing changed" ? "You said no to the Windows permission prompt, so nothing was undone." : String(e);
     }
+    await refreshUndo();
   }
 
   const rank: Record<string, number> = { Bad: 3, Warn: 2, Info: 0 };
@@ -174,16 +181,31 @@
         {/each}
       </tbody>
     </table>
-    {#if undoMsg}<p role="status">{undoMsg}</p>{/if}
     <div class="row">
       <button class="btn" onclick={scan}>Scan again</button>
-      <button class="btn ghost" onclick={undo}>Undo all changes</button>
+    </div>
+  {/if}
+
+  {#if phase !== "scanning" && phase !== "fixing" && (canUndo || undoMsg)}
+    <div class="undo">
+      {#if phase === "results" && report}
+        <ul class="report">
+          {#each report.applied as a}<li class="ok">{a}</li>{/each}
+          {#each report.failed as [what, why]}<li class="no">{what}: {why}</li>{/each}
+        </ul>
+      {/if}
+      {#if undoMsg}<p role="status">{undoMsg}</p>{/if}
+      {#if canUndo}
+        <p class="muted">Changed something you want back? This restores your DNS, WiFi power and power plan settings as they were.</p>
+        <div><button class="btn ghost" onclick={undo}>Undo all changes</button></div>
+      {/if}
     </div>
   {/if}
 </section>
 
 <style>
   section { display: flex; flex-direction: column; gap: 1.25rem; }
+  .undo { display: flex; flex-direction: column; gap: 0.75rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
   h1 { font-size: 2.2rem; max-width: 24ch; }
   h2 { font-size: 1.3rem; margin-top: 0.75rem; }
   p { margin: 0; max-width: 64ch; }

@@ -94,6 +94,12 @@ async fn fix_all(fixes: Vec<diagnose::Fix>) -> Result<fixes::ApplyReport, String
     .map_err(|e| e.to_string())?
 }
 
+/// True when undo.json holds changes, so the UI can offer Undo after a restart too.
+#[tauri::command]
+fn can_undo() -> bool {
+    !fixes::UndoLog::load(&fixes::undo_path()).entries.is_empty()
+}
+
 #[tauri::command]
 async fn undo_all() -> Result<fixes::ApplyReport, String> {
     tauri::async_runtime::spawn_blocking(fixes::undo_all_elevated).await.map_err(|e| e.to_string())?
@@ -116,7 +122,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, undo_all])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
