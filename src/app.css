@@ -1,0 +1,30 @@
+:root {
+  --base: #141a2e;
+  --surface: #1c2440;
+  --line: #2e3a63;
+  --text: #e8ecf8;
+  --muted: #8d97b8;
+  --action: #7c5cff;
+  --action-hi: #9a82ff;
+  --good: #3ddc97;
+  --warn: #ffb547;
+  --bad: #ff5c7a;
+  --display: "Chakra Petch", system-ui, sans-serif;
+  --body: "Barlow", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--base); color: var(--text); font: 400 16px/1.5 var(--body); }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; line-height: 1.15; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--action-hi); outline-offset: 3px; }
+.btn {
+  background: var(--action); color: #fff; border: 0; border-radius: 10px;
+  padding: 0.8rem 1.6rem; font-family: var(--display); font-weight: 600; font-size: 1.05rem;
+}
+.btn:hover { background: var(--action-hi); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+.btn.ghost:hover { border-color: var(--action-hi); }
+.muted { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

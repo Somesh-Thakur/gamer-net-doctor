@@ -1,156 +1,111 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import SignalPath, { type Hop } from "$lib/SignalPath.svelte";
+  import Trace from "$lib/Trace.svelte";
+  import { app, goodToGame, type QuickResult } from "$lib/state.svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  type Progress = { phase: "ping" | "download" | "upload"; pct: number; live_mbps: number | null };
+  let running = $state(false);
+  let phase = $state<Progress["phase"] | null>(null);
+  let pct = $state(0);
+  let trace = $state<number[]>([]);
+  let error = $state<string | null>(null);
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  const phaseText = { ping: "Checking ping", download: "Testing download", upload: "Testing upload" };
+
+  async function start() {
+    running = true; error = null; trace = []; app.quick = null;
+    const un = await listen<Progress>("quick-progress", (e) => {
+      if (e.payload.phase !== phase) trace = [];
+      phase = e.payload.phase; pct = e.payload.pct;
+      if (e.payload.live_mbps != null) trace = [...trace, e.payload.live_mbps];
+    });
+    try {
+      app.quick = await invoke<QuickResult>("quick_test");
+    } catch (e) {
+      error = String(e);
+    } finally {
+      un(); running = false; phase = null;
+    }
   }
+
+  let q = $derived(app.quick);
+  let hops = $derived.by((): Hop[] => {
+    if (running) return [
+      { label: "Your PC", state: "testing" }, { label: "WiFi and router", state: "testing" },
+      { label: "Internet", state: "testing" }, { label: "Game server", state: app.myRegion ? "idle" : "idle", detail: app.myRegion?.name ?? "Pick a region" },
+    ];
+    if (!q) return [
+      { label: "Your PC", state: "idle" }, { label: "WiFi and router", state: "idle" },
+      { label: "Internet", state: "idle" }, { label: "Game server", state: "idle", detail: "Pick a region" },
+    ];
+    const gw = q.gateway_loss_pct;
+    const r = app.myRegion;
+    return [
+      { label: "Your PC", state: "good" },
+      gw == null
+        ? { label: "WiFi and router", state: "unknown", detail: "Router doesn't answer ping" }
+        : { label: "WiFi and router", state: gw > 1 ? "bad" : "good", detail: gw > 1 ? `${gw.toFixed(0)}% packets lost` : "OK" },
+      { label: "Internet", state: q.loss_pct > 1 ? "bad" : q.idle_ping_ms >= 100 || q.jitter_ms >= 10 ? "warn" : "good" },
+      r?.median_ms != null
+        ? { label: "Game server", state: r.median_ms < 60 ? "good" : r.median_ms < 120 ? "warn" : "bad", detail: `${r.name} · ${r.median_ms.toFixed(0)} ms` }
+        : { label: "Game server", state: "idle", detail: "Pick a region" },
+    ];
+  });
+
+  const fmt = (n: number, d = 0) => n.toFixed(d);
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<section class="home">
+  <h1>
+    {#if running}{phase ? phaseText[phase] : "Starting"}…
+    {:else if error}{error}
+    {:else if q}{goodToGame(q) ? "Ready to play" : "Your connection has problems"}
+    {:else}Check your connection before you play{/if}
+  </h1>
+  {#if q && !running && !goodToGame(q)}
+    <p class="muted">The deep scan finds out why and fixes what it can.</p>
+  {:else if !q && !running}
+    <p class="muted">Tests speed, ping, packet loss and lag under load. Takes about 25 seconds.</p>
+  {/if}
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
+  <div class="path"><SignalPath {hops} /></div>
+
+  {#if running && (phase === "download" || phase === "upload")}
+    <Trace samples={trace} label={`${phase === "download" ? "Download" : "Upload"} ${fmt(trace.at(-1) ?? 0)} Mbps · ${pct}%`} />
+  {/if}
+
+  {#if q}
+    <dl class="readings">
+      <div><dt>Download</dt><dd>{fmt(q.down_mbps)}<small>Mbps</small></dd></div>
+      <div><dt>Upload</dt><dd>{fmt(q.up_mbps)}<small>Mbps</small></dd></div>
+      <div><dt>Ping</dt><dd class:warn={q.idle_ping_ms >= 60}>{fmt(q.idle_ping_ms)}<small>ms</small></dd></div>
+      <div><dt>Jitter</dt><dd class:warn={q.jitter_ms >= 10}>{fmt(q.jitter_ms, 1)}<small>ms</small></dd></div>
+      <div><dt>Packet loss</dt><dd class:bad={q.loss_pct >= 1}>{fmt(q.loss_pct, 1)}<small>%</small></dd></div>
+      <div><dt>Lag under load</dt><dd class:warn={q.grade === "C"} class:bad={q.grade === "D" || q.grade === "F"}>{q.grade}<small>+{fmt(q.loaded_ping_ms - q.idle_ping_ms)} ms</small></dd></div>
+    </dl>
+  {/if}
+
+  <div class="actions">
+    <button class="btn" onclick={start} disabled={running}>{q || error ? "Test again" : "Start test"}</button>
+    {#if q && !running && !goodToGame(q)}<a class="btn ghost" href="/scan">Run deep scan</a>{/if}
   </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
-
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
-</main>
+</section>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
+  .home { display: flex; flex-direction: column; gap: 1.75rem; }
+  h1 { font-size: 2.6rem; max-width: 20ch; }
+  h1 + p { margin-top: -1rem; }
+  .path { padding: 1.5rem 0 0.5rem; }
+  .readings { display: grid; grid-template-columns: repeat(6, 1fr); margin: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .readings div { padding: 1rem 0.75rem 1rem 0; }
+  .readings div + div { padding-left: 0.75rem; border-left: 1px solid var(--line); }
+  dt { color: var(--muted); font-size: 0.9rem; }
+  dd { margin: 0; font-family: var(--display); font-weight: 600; font-size: 2rem; font-variant-numeric: tabular-nums; }
+  dd small { font-size: 0.85rem; color: var(--muted); margin-left: 0.25rem; font-weight: 500; }
+  dd.warn { color: var(--warn); } dd.bad { color: var(--bad); }
+  .actions { display: flex; gap: 0.75rem; }
+  a.btn { text-decoration: none; }
+  @media (max-width: 900px) { .readings { grid-template-columns: repeat(3, 1fr); } }
 </style>
