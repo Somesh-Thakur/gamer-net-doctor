@@ -12,13 +12,17 @@ A free, open-source Windows app for gamers: a speed test that shows lag spikes, 
 [![License: MIT](https://img.shields.io/badge/license-MIT-98a2c4)](LICENSE)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 
-[**Website**](https://someshthakur.tech/gamer-net-doctor/) · [**Download for Windows**](https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest) · [Report a problem](https://github.com/Somesh-Thakur/gamer-net-doctor/issues)
+[**Website**](https://someshthakur.tech/gamer-net-doctor/) · [**Watch the 21-second demo**](https://someshthakur.tech/gamer-net-doctor/#demo) · [**Download for Windows**](https://github.com/Somesh-Thakur/gamer-net-doctor/releases/latest) · [Report a problem](https://github.com/Somesh-Thakur/gamer-net-doctor/issues)
 
 <img src="site/assets/home.png" width="860" alt="Gamer Net Doctor after a speed test: download, upload, ping, a live speed trace with amber lag-spike marks, and the path from your PC to the internet">
 
 </div>
 
 ## What it does
+
+<a href="https://someshthakur.tech/gamer-net-doctor/#demo"><img src="site/assets/promo.jpg" width="720" alt="Play the 21-second demo video"></a>
+
+**▶ [Watch the demo](https://someshthakur.tech/gamer-net-doctor/#demo)** (21 seconds, with sound)
 - **Speed test**: download, upload, ping, jitter, packet loss, and *lag under load* (bufferbloat), the thing that makes your game stutter while someone else downloads.
 - **Game regions**: real ping to Steam's relay servers around the world. Pick your region and every test checks it.
 - **Deep scan**: works out where the problem is (your PC, your WiFi, your router or your provider), then splits it into *We can fix this* and *You can fix this*.
