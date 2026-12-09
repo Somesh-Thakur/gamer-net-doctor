@@ -1,6 +1,8 @@
+pub mod elevate;
 pub mod games;
 pub mod icmp;
 pub mod lists;
+pub mod netusage;
 pub mod paths;
 pub mod regions;
 pub mod settings;
@@ -48,6 +50,16 @@ async fn my_region_ping() -> Option<regions::RegionPing> {
     tauri::async_runtime::spawn_blocking(move || regions::ping_all(&r)).await.ok()?.pop()
 }
 
+/// Entry for the elevated helper copy (`--<mode> <in> <out>`). Returns the exit code, or None for a normal launch.
+pub fn elevated_main() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    let (mode, inp, out) = (args.get(1)?, args.get(2)?, args.get(3)?);
+    Some(match mode.as_str() {
+        "--measure-net" => elevate::serve(inp, out, |secs: u64| netusage::measure(std::time::Duration::from_secs(secs))),
+        _ => return None,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -56,3 +68,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
