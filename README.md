@@ -49,11 +49,14 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Releasing (maintainers)
 
-1. In `src-tauri/src/lists.rs` (`GITHUB_REPO`) and `src-tauri/tauri.conf.json` (`plugins.updater.endpoints`), replace `OWNER/gamer-net-doctor` with this repo's path.
-2. Add the repo secret `TAURI_SIGNING_PRIVATE_KEY` with the contents of your updater private key (`%USERPROFILE%\.tauri\gamer-net-doctor.key`). Never commit that file.
-3. Bump `version` in `src-tauri/tauri.conf.json`, commit, then push a tag: `git tag v0.1.0; git push --tags`.
+1. Add the repo secret `TAURI_SIGNING_PRIVATE_KEY` with the contents of your updater private key (`%USERPROFILE%\.tauri\gamer-net-doctor.key`). Never commit that file.
+2. Bump `version` in `src-tauri/tauri.conf.json`, commit, then push a tag: `git tag v0.1.0; git push --tags`.
 
 GitHub Actions builds the installer and publishes it with the update manifest.
+
+## "Windows protected your PC"
+
+The installer isn't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**. The code is all here to check, and every release is built by GitHub Actions from this repo.
 
 ## License
 

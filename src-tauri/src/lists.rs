@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime};
 
 /// Set to the public GitHub repo ("owner/name") once it exists; until then the bundled copy is used.
-pub const GITHUB_REPO: &str = "OWNER/gamer-net-doctor";
+pub const GITHUB_REPO: &str = "Somesh-Thakur/gamer-net-doctor";
 const BUNDLED: &str = include_str!("../../lists/process-lists.json");
 const MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
