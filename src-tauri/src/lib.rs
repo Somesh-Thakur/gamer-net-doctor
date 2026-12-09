@@ -1,3 +1,4 @@
+pub mod cleanup;
 pub mod diagnose;
 pub mod elevate;
 pub mod fixes;
@@ -53,6 +54,24 @@ async fn my_region_ping() -> Option<regions::RegionPing> {
     tauri::async_runtime::spawn_blocking(move || regions::ping_all(&r)).await.ok()?.pop()
 }
 
+#[tauri::command]
+async fn cleanup_scan() -> Vec<cleanup::CleanupItem> {
+    let lists = lists::load().await;
+    tauri::async_runtime::spawn_blocking(move || cleanup::group(&cleanup::snapshot(), &lists, &games::game_dirs()))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn cleanup_close(pids: Vec<u32>) -> Vec<(u32, bool)> {
+    tauri::async_runtime::spawn_blocking(move || cleanup::close_polite(&pids)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+async fn cleanup_force(pids: Vec<u32>) -> Vec<(u32, bool)> {
+    tauri::async_runtime::spawn_blocking(move || cleanup::force_kill(&pids)).await.unwrap_or_default()
+}
+
 /// Entry for the elevated helper copy (`--<mode> <in> <out>`). Returns the exit code, or None for a normal launch.
 pub fn elevated_main() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
@@ -69,7 +88,7 @@ pub fn elevated_main() -> Option<i32> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
