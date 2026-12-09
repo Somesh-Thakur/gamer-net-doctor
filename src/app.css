@@ -1,9 +1,12 @@
 :root {
-  --base: #141a2e;
-  --surface: #1c2440;
-  --line: #2e3a63;
-  --text: #e8ecf8;
-  --muted: #8d97b8;
+  /* Glass: the window itself is acrylic; these tint it and layer on top. */
+  --tint: rgb(12 15 30 / 0.62);
+  --base: rgb(16 20 38 / 0.9);
+  --surface: rgb(255 255 255 / 0.045);
+  --surface-hi: rgb(255 255 255 / 0.08);
+  --line: rgb(255 255 255 / 0.09);
+  --text: #eef1fb;
+  --muted: #98a2c4;
   --action: #7c5cff;
   --action-hi: #9a82ff;
   --good: #3ddc97;
@@ -11,20 +14,28 @@
   --bad: #ff5c7a;
   --display: "Chakra Petch", system-ui, sans-serif;
   --body: "Barlow", system-ui, sans-serif;
+  --radius: 16px;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--base); color: var(--text); font: 400 16px/1.5 var(--body); }
-h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; line-height: 1.15; }
+html, body { margin: 0; height: 100%; background: transparent; color: var(--text); font: 400 16px/1.5 var(--body); overflow: hidden; }
+body { background: var(--tint); }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; line-height: 1.1; letter-spacing: -0.01em; }
+h1 { font-size: 2.1rem; max-width: 26ch; }
 button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--action-hi); outline-offset: 3px; }
 .btn {
-  background: var(--action); color: #fff; border: 0; border-radius: 10px;
-  padding: 0.8rem 1.6rem; font-family: var(--display); font-weight: 600; font-size: 1.05rem;
+  background: var(--action); color: #fff; border: 0; border-radius: 999px;
+  padding: 0.75rem 1.7rem; font-family: var(--display); font-weight: 600; font-size: 1.02rem;
+  transition: background 120ms, transform 120ms;
 }
 .btn:hover { background: var(--action-hi); }
-.btn:disabled { opacity: 0.5; cursor: default; }
-.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
-.btn.ghost:hover { border-color: var(--action-hi); }
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+.btn.ghost { background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+.btn.ghost:hover { background: var(--surface-hi); border-color: var(--action-hi); }
+.glass { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .muted { color: var(--muted); }
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-thumb { background: var(--surface-hi); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

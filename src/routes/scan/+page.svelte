@@ -111,10 +111,14 @@
     <p class="muted">Takes about a minute. We look at your PC, WiFi, router and provider, then list what we can fix for you and what you can fix yourself.</p>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div><button class="btn" onclick={scan}>Start deep scan</button></div>
+    <div class="glass pathbox"><SignalPath {hops} /></div>
+    <ul class="checks">
+      {#each steps as s}<li class="glass">{s.label}</li>{/each}
+    </ul>
 
   {:else if phase === "scanning"}
     <h1>Scanning…</h1>
-    <SignalPath {hops} />
+    <div class="glass pathbox"><SignalPath {hops} /></div>
     <ol class="steps">
       {#each steps as s, i}
         {@const at = steps.findIndex((x) => x.id === step)}
@@ -205,8 +209,10 @@
 
 <style>
   section { display: flex; flex-direction: column; gap: 1.25rem; }
+  .pathbox { padding: 1.1rem 1.4rem; }
+  .checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+  .checks li { padding: 0.9rem 1.1rem; color: var(--muted); font-size: 0.95rem; }
   .undo { display: flex; flex-direction: column; gap: 0.75rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
-  h1 { font-size: 2.2rem; max-width: 24ch; }
   h2 { font-size: 1.3rem; margin-top: 0.75rem; }
   p { margin: 0; max-width: 64ch; }
   .err { color: var(--bad); }
@@ -216,7 +222,8 @@
   .steps li.now { color: var(--text); }
   .steps li.now::before { border-color: var(--action); background: var(--action); }
   .steps li.done::before { border-color: var(--good); background: var(--good); }
-  .findings { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .findings { list-style: none; padding: 0 1.1rem; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .findings > li:last-child { border-bottom: 0; }
   .findings > li { display: flex; gap: 0.75rem; padding: 0.9rem 0 0.9rem 0.9rem; border-bottom: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--c, var(--line)); }
   .findings > li.Bad { --c: var(--bad); } .findings > li.Warn { --c: var(--warn); } .findings > li.Info { --c: var(--muted); }
   .findings label, .findings > li > div { display: flex; flex-direction: column; gap: 0.15rem; cursor: pointer; }
@@ -226,7 +233,9 @@
   .small { padding: 0.35rem 0.8rem; font-size: 0.9rem; align-self: flex-start; }
   .report { margin: 0; padding-left: 1.2rem; }
   .report .ok::marker { color: var(--good); } .report .no { color: var(--warn); }
-  table { border-collapse: collapse; font-variant-numeric: tabular-nums; max-width: 480px; }
+  table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; max-width: 520px; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+  th:first-child { padding-left: 1.1rem; }
   th, td { text-align: left; padding: 0.45rem 1.5rem 0.45rem 0; border-bottom: 1px solid var(--line); }
   thead th { color: var(--muted); font-weight: 500; font-size: 0.9rem; }
   td { font-family: var(--display); font-weight: 600; }

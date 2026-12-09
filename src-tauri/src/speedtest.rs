@@ -37,6 +37,8 @@ pub struct Progress {
     pub phase: &'static str,
     pub pct: u8,
     pub live_mbps: Option<f64>,
+    /// Latest HTTP ping: idle during "ping", under load during "download" (the UI marks lag spikes with it).
+    pub ping_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -90,15 +92,16 @@ pub async fn run_against(
         .map_err(|e| TestError::Server(e.to_string()))?;
 
     // Phase 1: idle ping; first request decides "offline".
-    progress(Progress { phase: "ping", pct: 0, live_mbps: None });
+    progress(Progress { phase: "ping", pct: 0, live_mbps: None, ping_ms: None });
     let first = tokio::time::timeout(connect_timeout * 2, http_ping(&c, base))
         .await
         .map_err(|_| TestError::Offline)?
         .map_err(map_err)?;
     let mut idle = vec![first];
     for i in 1..20 {
-        if let Ok(ms) = http_ping(&c, base).await { idle.push(ms); }
-        progress(Progress { phase: "ping", pct: (i * 5) as u8, live_mbps: None });
+        let ms = http_ping(&c, base).await.ok();
+        if let Some(ms) = ms { idle.push(ms); }
+        progress(Progress { phase: "ping", pct: (i * 5) as u8, live_mbps: None, ping_ms: ms });
     }
     // ICMP loss to internet and gateway, in parallel, before load.
     let gw = icmp::default_gateway();
@@ -186,7 +189,8 @@ async fn download(c: &reqwest::Client, base: &str, progress: Arc<dyn Fn(Progress
         tokio::time::sleep(Duration::from_millis(250)).await;
         let secs = start.elapsed().saturating_sub(WARMUP).as_secs_f64();
         let pct = (start.elapsed().as_secs_f64() / DOWN_SECS as f64 * 100.0).min(100.0) as u8;
-        progress(Progress { phase: "download", pct, live_mbps: Some(stats::mbps(bytes.load(Ordering::Relaxed), secs)) });
+        let ping_ms = loaded.lock().unwrap().last().copied();
+        progress(Progress { phase: "download", pct, live_mbps: Some(stats::mbps(bytes.load(Ordering::Relaxed), secs)), ping_ms });
     }
     for t in tasks { let _ = t.await; }
     probe.abort();
@@ -223,7 +227,7 @@ async fn upload(c: &reqwest::Client, base: &str, progress: Arc<dyn Fn(Progress) 
         tokio::time::sleep(Duration::from_millis(250)).await;
         let secs = start.elapsed().saturating_sub(WARMUP).as_secs_f64();
         let pct = (start.elapsed().as_secs_f64() / UP_SECS as f64 * 100.0).min(100.0) as u8;
-        progress(Progress { phase: "upload", pct, live_mbps: Some(stats::mbps(bytes.load(Ordering::Relaxed), secs)) });
+        progress(Progress { phase: "upload", pct, live_mbps: Some(stats::mbps(bytes.load(Ordering::Relaxed), secs)), ping_ms: None });
     }
     for t in tasks { let _ = t.await; }
     if busy.load(Ordering::Relaxed) { return Err(TestError::Busy); }
