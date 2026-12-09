@@ -45,6 +45,11 @@ pub fn ping(addr: IpAddr, count: u32, timeout_ms: u32) -> PingResult {
 
 /// Next hop of the lowest-metric default route.
 pub fn default_gateway() -> Option<IpAddr> {
+    default_route().map(|(gw, _)| gw)
+}
+
+/// (gateway, interface index) of the lowest-metric default route.
+pub fn default_route() -> Option<(IpAddr, u32)> {
     let mut size = 0u32;
     unsafe { GetIpForwardTable(None, &mut size, true) };
     if size == 0 { return None; }
@@ -56,7 +61,7 @@ pub fn default_gateway() -> Option<IpAddr> {
     rows.iter()
         .filter(|r| r.dwForwardDest == 0 && r.dwForwardMask == 0 && r.dwForwardNextHop != 0)
         .min_by_key(|r| r.dwForwardMetric1)
-        .map(|r| IpAddr::V4(Ipv4Addr::from(r.dwForwardNextHop.to_ne_bytes())))
+        .map(|r| (IpAddr::V4(Ipv4Addr::from(r.dwForwardNextHop.to_ne_bytes())), r.dwForwardIfIndex))
 }
 
 #[cfg(test)]

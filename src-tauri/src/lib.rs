@@ -1,5 +1,6 @@
 pub mod diagnose;
 pub mod elevate;
+pub mod fixes;
 pub mod games;
 pub mod icmp;
 pub mod lists;
@@ -7,6 +8,7 @@ pub mod netusage;
 pub mod paths;
 pub mod regions;
 pub mod settings;
+pub mod shell;
 pub mod speedtest;
 pub mod stats;
 pub mod wifi;
@@ -57,6 +59,8 @@ pub fn elevated_main() -> Option<i32> {
     let (mode, inp, out) = (args.get(1)?, args.get(2)?, args.get(3)?);
     Some(match mode.as_str() {
         "--measure-net" => elevate::serve(inp, out, |secs: u64| netusage::measure(std::time::Duration::from_secs(secs))),
+        "--apply-fixes" => elevate::serve(inp, out, fixes::apply),
+        "--undo-fixes" => elevate::serve(inp, out, fixes::undo_all),
         _ => return None,
     })
 }

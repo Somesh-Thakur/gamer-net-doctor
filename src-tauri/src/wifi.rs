@@ -120,16 +120,9 @@ pub fn read() -> WifiState {
 }
 
 /// Driver date of the WiFi adapter, `yyyy-MM-dd`.
-/// shortcut: shells out to PowerShell Get-NetAdapter (~1 s, once per deep scan); switch to SetupAPI DEVPKEY_Device_DriverDate if that cost matters.
+/// shortcut: PowerShell Get-NetAdapter (~1 s, once per deep scan); switch to SetupAPI DEVPKEY_Device_DriverDate if that cost matters.
 fn driver_date() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "(Get-NetAdapter -Physical | Where-Object { $_.NdisPhysicalMedium -eq 9 } | Select-Object -First 1).DriverDate"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let s = crate::shell::ps("(Get-NetAdapter -Physical | Where-Object { $_.NdisPhysicalMedium -eq 9 } | Select-Object -First 1).DriverDate").ok()?;
     (s.len() == 10).then_some(s)
 }
 
