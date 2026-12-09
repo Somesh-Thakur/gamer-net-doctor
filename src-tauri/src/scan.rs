@@ -120,7 +120,14 @@ pub async fn run_deep(
             (tauri::async_runtime::spawn_blocking(netusage::connections_only).await.unwrap_or_default(), false)
         }
     };
-    let hogs: Vec<ProcNet> = hogs.into_iter().filter(|p| p.pid != me && !p.exe.eq_ignore_ascii_case("gamer-net-doctor.exe")).collect();
+    // Never offer to close games, launchers mid-game, Discord, system or this app.
+    let lists = crate::lists::load().await;
+    let hogs: Vec<ProcNet> = tauri::async_runtime::spawn_blocking(move || {
+        let ok = cleanup::closable(&hogs.iter().map(|h| h.pid).collect::<Vec<_>>(), &cleanup::snapshot_light(), &lists, &crate::games::game_dirs(), me);
+        hogs.into_iter().filter(|h| ok.contains(&h.pid)).collect()
+    })
+    .await
+    .unwrap_or_default();
 
     step("pc");
     let (w, dns_current, dns_best, update, sync, saver, wifi_power) =

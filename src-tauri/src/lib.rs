@@ -65,12 +65,14 @@ async fn cleanup_scan() -> Vec<cleanup::CleanupItem> {
 
 #[tauri::command]
 async fn cleanup_close(pids: Vec<u32>) -> Vec<(u32, bool)> {
-    tauri::async_runtime::spawn_blocking(move || cleanup::close_polite(&pids)).await.unwrap_or_default()
+    let lists = lists::load().await;
+    tauri::async_runtime::spawn_blocking(move || cleanup::close_polite(&cleanup::safe_pids(&pids, &lists))).await.unwrap_or_default()
 }
 
 #[tauri::command]
 async fn cleanup_force(pids: Vec<u32>) -> Vec<(u32, bool)> {
-    tauri::async_runtime::spawn_blocking(move || cleanup::force_kill(&pids)).await.unwrap_or_default()
+    let lists = lists::load().await;
+    tauri::async_runtime::spawn_blocking(move || cleanup::force_kill(&cleanup::safe_pids(&pids, &lists))).await.unwrap_or_default()
 }
 
 #[tauri::command]
@@ -79,26 +81,14 @@ async fn deep_scan(app: tauri::AppHandle) -> Result<scan::DeepScanResult, String
     scan::run_deep(move |s| { let _ = a.emit("scan-step", s); }, move |p| { let _ = app.emit("quick-progress", p); }).await
 }
 
-/// Closes chosen apps (no admin), then applies system fixes in one elevated helper run.
+/// System fixes first (one admin prompt; "No" changes nothing), then closes chosen apps after a fresh safety check.
 #[tauri::command]
 async fn fix_all(fixes: Vec<diagnose::Fix>) -> Result<fixes::ApplyReport, String> {
+    let lists = lists::load().await;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut report = fixes::ApplyReport::default();
-        for f in &fixes {
-            if let diagnose::Fix::CloseApps { pids, names } = f {
-                let res = cleanup::close_polite(pids);
-                let still: Vec<u32> = res.iter().filter(|(_, ok)| !ok).map(|(p, _)| *p).collect();
-                if still.is_empty() {
-                    report.applied.push(format!("Closed {}", names.join(", ")));
-                } else {
-                    report.failed.push((names.join(", "), "didn't close; it may be asking to save your work".into()));
-                }
-            }
-        }
-        let sys = fixes::fix_all(&fixes)?;
-        report.applied.extend(sys.applied);
-        report.failed.extend(sys.failed);
-        Ok(report)
+        fixes::fix_everything_with(&fixes, &fixes::undo_path(), |i| elevate::run_elevated("apply-fixes", i), |pids| {
+            cleanup::close_polite(&cleanup::safe_pids(pids, &lists))
+        })
     })
     .await
     .map_err(|e| e.to_string())?

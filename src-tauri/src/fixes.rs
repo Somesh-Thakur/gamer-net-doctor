@@ -166,8 +166,27 @@ pub fn fix_all_with(
     }
 }
 
-pub fn fix_all(fixes: &[Fix]) -> Result<ApplyReport, String> {
-    fix_all_with(fixes, &undo_path(), |input| elevate::run_elevated("apply-fixes", input))
+/// Elevated system fixes first; only if that wasn't declined, close apps. A declined prompt changes nothing at all.
+pub fn fix_everything_with(
+    fixes: &[Fix],
+    undo_path: &Path,
+    runner: impl FnOnce(&ApplyInput) -> Result<ApplyReport, ElevateError>,
+    closer: impl Fn(&[u32]) -> Vec<(u32, bool)>,
+) -> Result<ApplyReport, String> {
+    let mut report = fix_all_with(fixes, undo_path, runner)?;
+    for f in fixes {
+        if let Fix::CloseApps { pids, names } = f {
+            let res = closer(pids);
+            if res.is_empty() {
+                report.failed.push((names.join(", "), "kept open: it's needed by a game or Windows".into()));
+            } else if res.iter().all(|(_, ok)| *ok) {
+                report.applied.push(format!("Closed {}", names.join(", ")));
+            } else {
+                report.failed.push((names.join(", "), "didn't close; it may be asking to save your work".into()));
+            }
+        }
+    }
+    Ok(report)
 }
 
 pub fn undo_all_elevated() -> Result<ApplyReport, String> {
@@ -223,6 +242,25 @@ mod tests {
         let r = fix_all_with(&[Fix::SetPowerPlanBalanced], &p, |_| Err(ElevateError::Declined));
         assert_eq!(r, Err("cancelled, nothing changed".to_string()));
         assert!(UndoLog::load(&p).entries.is_empty());
+    }
+    #[test] fn declined_closes_no_apps() {
+        let p = tmp("declined-apps");
+        let fixes = [Fix::SetPowerPlanBalanced, Fix::CloseApps { pids: vec![7], names: vec!["a.exe".into()] }];
+        let r = fix_everything_with(&fixes, &p, |_| Err(ElevateError::Declined), |_| panic!("must not close apps after a declined prompt"));
+        assert_eq!(r, Err("cancelled, nothing changed".to_string()));
+    }
+    #[test] fn apps_closed_after_system_fixes() {
+        let p = tmp("apps-after");
+        let fixes = [Fix::CloseApps { pids: vec![7], names: vec!["a.exe".into()] }, Fix::SetPowerPlanBalanced];
+        let r = fix_everything_with(&fixes, &p, |_| Ok(ApplyReport { applied: vec!["sys".into()], failed: vec![] }), |pids| pids.iter().map(|p| (*p, true)).collect()).unwrap();
+        assert_eq!(r.applied, vec!["sys".to_string(), "Closed a.exe".to_string()]);
+    }
+    #[test] fn protected_apps_reported_as_kept_open() {
+        let p = tmp("kept");
+        let fixes = [Fix::CloseApps { pids: vec![7], names: vec!["steam.exe".into()] }];
+        let r = fix_everything_with(&fixes, &p, |_| panic!("no system fixes"), |_| vec![]).unwrap();
+        assert!(r.applied.is_empty());
+        assert_eq!(r.failed.len(), 1);
     }
     #[test] fn close_apps_never_go_to_elevated_helper() {
         let p = tmp("closeapps");
