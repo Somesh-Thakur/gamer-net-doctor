@@ -26,7 +26,7 @@ const IGNORE: &[&str] = &[
     // Desktop apps built from web pages animate at 60 FPS.
     "claude.exe", "chatgpt.exe", "code.exe", "cursor.exe", "slack.exe", "ms-teams.exe", "teams.exe", "whatsapp.exe", "notion.exe", "telegram.exe",
     // Launchers, not games.
-    "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe", "epicgameslauncher.exe", "eadesktop.exe", "battle.net.exe",
+    "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe", "leagueclient.exe", "leagueclientux.exe", "leagueclientuxrender.exe", "epicgameslauncher.exe", "eadesktop.exe", "battle.net.exe",
 ];
 
 pub struct Proc { pub name: String, pub in_game_dir: bool }
@@ -624,7 +624,7 @@ mod desktop_app_tests {
     #[test]
     fn chat_and_desktop_apps_never_start_a_session() {
         let mut c = Core::new(1);
-        for (pid, name) in [(5, "claude.exe"), (6, "ChatGPT.exe"), (7, "Code.exe"), (8, "RiotClientServices.exe")] {
+        for (pid, name) in [(5, "claude.exe"), (6, "ChatGPT.exe"), (7, "Code.exe"), (8, "RiotClientServices.exe"), (9, "LeagueClientUx.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
                 sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None, windowed: Default::default() };
             c.tick(t);
