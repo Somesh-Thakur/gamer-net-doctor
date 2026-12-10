@@ -5,6 +5,7 @@ pub mod fixes;
 pub mod games;
 pub mod icmp;
 pub mod lists;
+pub mod monitor;
 pub mod netusage;
 pub mod paths;
 pub mod regions;
