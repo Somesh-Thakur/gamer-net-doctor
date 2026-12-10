@@ -34,13 +34,16 @@ pub fn ping_spike(s: &Second, server_median: f64) -> bool {
     s.server_ms.is_some_and(|ms| ms >= server_median + SPIKE_MS)
 }
 
-pub fn verdict_ping(s: &Second, gateway_median: f64) -> (String, String) {
-    match s.gateway_ms {
-        None => return ("Your WiFi or router".into(), "Router didn't answer".into()),
-        Some(g) if g >= gateway_median + SPIKE_MS => {
-            return ("Your WiFi or router".into(), format!("Router ping {g:.0} ms (usual {gateway_median:.0})"));
+/// `gateway_median` is `None` when the router never answered this session (some block pings): the router rule is skipped.
+pub fn verdict_ping(s: &Second, gateway_median: Option<f64>) -> (String, String) {
+    if let Some(med) = gateway_median {
+        match s.gateway_ms {
+            None => return ("Your WiFi or router".into(), "Router didn't answer".into()),
+            Some(g) if g >= med + SPIKE_MS => {
+                return ("Your WiFi or router".into(), format!("Router ping {g:.0} ms (usual {med:.0})"));
+            }
+            _ => {}
         }
-        _ => {}
     }
     if let Some((app, bytes)) = s.top_net.as_ref().filter(|(_, b)| *b > 1_000_000) {
         return (format!("{app} was using your internet"), format!("{app} moved {:.1} MB in that second", *bytes as f64 / 1e6));
@@ -85,21 +88,21 @@ mod tests {
     #[test]
     fn ping_wifi_when_gateway_spikes() {
         let x = Second { gateway_ms: Some(45.0), ..s() };
-        assert_eq!(verdict_ping(&x, 3.0).0, "Your WiFi or router");
+        assert_eq!(verdict_ping(&x, Some(3.0)).0, "Your WiFi or router");
     }
     #[test]
     fn ping_wifi_when_gateway_lost() {
         let x = Second { gateway_ms: None, ..s() };
-        assert_eq!(verdict_ping(&x, 3.0).0, "Your WiFi or router");
+        assert_eq!(verdict_ping(&x, Some(3.0)).0, "Your WiFi or router");
     }
     #[test]
     fn ping_app_when_other_process_moves_1mb() {
         let x = Second { top_net: Some(("chrome.exe".into(), 2_000_000)), ..s() };
-        assert_eq!(verdict_ping(&x, 3.0).0, "chrome.exe was using your internet");
+        assert_eq!(verdict_ping(&x, Some(3.0)).0, "chrome.exe was using your internet");
     }
     #[test]
     fn ping_isp_otherwise() {
-        assert_eq!(verdict_ping(&s(), 3.0).0, "Your internet provider or the game server");
+        assert_eq!(verdict_ping(&s(), Some(3.0)).0, "Your internet provider or the game server");
     }
     #[test]
     fn fps_gpu() { assert_eq!(verdict_fps(&Second { gpu_pct: Some(98.0), ..s() }, 92.0).0, "Your GPU was maxed out"); }
@@ -143,5 +146,15 @@ mod tests {
         assert!(!ping_spike(&Second { server_ms: Some(69.0), ..s() }, 40.0));
         assert!(ping_spike(&Second { server_ms: Some(70.0), ..s() }, 40.0));
         assert!(!ping_spike(&Second { server_ms: None, ..s() }, 40.0));
+    }
+}
+
+#[cfg(test)]
+mod router_tests {
+    use super::*;
+    #[test]
+    fn ping_unknown_router_skips_wifi_rule() {
+        let x = Second { server_ms: Some(120.0), gateway_ms: None, ..Default::default() };
+        assert_eq!(verdict_ping(&x, None).0, "Your internet provider or the game server");
     }
 }

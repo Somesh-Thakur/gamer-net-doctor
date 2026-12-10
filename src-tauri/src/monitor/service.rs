@@ -1,0 +1,508 @@
+//! The monitor's brain: which process is the game, when sessions start and end, recording, events and history.
+//! Pure state fed one `Tick` per second, so it is tested without ETW; `run` (below) feeds it from the real sources.
+use super::frames::{FrameStats, drop_windows, frame_stats};
+use super::sensors::Sample;
+use super::verdict::{Event, Kind, NetWindow, Second, net_window, ping_spike, verdict_fps, verdict_ping};
+use crate::stats::median;
+use serde::Serialize;
+use std::collections::{HashMap, VecDeque};
+
+const HISTORY: usize = 60;
+const LIVE_SECS: usize = 10;
+const PING_WINDOW: usize = 30;
+/// A session ends this many seconds after the game process exits.
+const GONE_SECS: u32 = 5;
+/// Medians need this many seconds before spikes and drops are judged.
+const MIN_SECONDS: usize = 10;
+/// A process outside the game folders must present at least this many frames a second to count as a game.
+const FALLBACK_MIN_FRAMES: usize = 30;
+/// Presenting processes that are never "the game" (lower-case exe names).
+const IGNORE: &[&str] = &[
+    "dwm.exe", "explorer.exe", "msedgewebview2.exe", "msedge.exe", "chrome.exe", "firefox.exe", "opera.exe", "brave.exe",
+    "discord.exe", "steamwebhelper.exe", "gamer-net-doctor.exe", "textinputhost.exe", "searchhost.exe", "applicationframehost.exe",
+    "shellexperiencehost.exe", "startmenuexperiencehost.exe", "obs64.exe", "spotify.exe",
+];
+
+pub struct Proc { pub name: String, pub in_game_dir: bool }
+
+/// One second of input.
+pub struct Tick {
+    pub frames: HashMap<u32, Vec<f32>>,
+    /// Every running process.
+    pub procs: HashMap<u32, Proc>,
+    pub sample: Sample,
+    pub server_ms: Option<f64>,
+    pub gateway_ms: Option<f64>,
+    pub top_net: Option<(String, u64)>,
+    /// Local time, "YYYY-MM-DD HH-mm".
+    pub now: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Report {
+    pub game: String,
+    pub started: String,
+    pub secs: u32,
+    pub stats: FrameStats,
+    pub events: Vec<Event>,
+    pub folder: Option<String>,
+}
+
+pub enum Out { Started(String), Ended(Report), RecordingEnded(Report) }
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct History {
+    pub fps: VecDeque<Option<f64>>,
+    pub cpu: VecDeque<Option<f64>>,
+    pub ghz: VecDeque<Option<f64>>,
+    pub gpu: VecDeque<Option<f64>>,
+    pub gpu_mhz: VecDeque<Option<f64>>,
+    pub gpu_temp: VecDeque<Option<f64>>,
+    pub gpu_power: VecDeque<Option<f64>>,
+    pub fan: VecDeque<Option<f64>>,
+    pub vram: VecDeque<Option<f64>>,
+    pub ram: VecDeque<Option<f64>>,
+    pub server: VecDeque<Option<f64>>,
+    pub gateway: VecDeque<Option<f64>>,
+}
+
+/// One stored second, for reports and CSV export.
+#[derive(Debug, Clone)]
+pub struct Row { pub second: Second, pub sample: Sample }
+
+/// Frames, seconds and events of a finished session or recording, kept for export.
+#[derive(Debug, Clone)]
+pub struct Capture { pub game: String, pub started: String, pub frames: Vec<f32>, pub rows: Vec<Row>, pub events: Vec<Event> }
+
+impl Capture {
+    pub fn report(&self) -> Option<Report> {
+        Some(Report {
+            game: self.game.clone(),
+            started: self.started.clone(),
+            secs: self.rows.len() as u32,
+            stats: frame_stats(&self.frames)?,
+            events: self.events.clone(),
+            folder: None,
+        })
+    }
+}
+
+struct Session {
+    pid: u32,
+    game: String,
+    started: String,
+    frames: Vec<f32>,
+    sec_frames: VecDeque<usize>,
+    rows: Vec<Row>,
+    events: Vec<Event>,
+    gone: u32,
+    idle: u32,
+    in_spike: bool,
+    in_drop: bool,
+}
+
+struct Recording { started: String, frame0: usize, row0: usize, event0: usize }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Snapshot {
+    pub game: Option<String>,
+    pub presenting: Vec<(u32, String)>,
+    pub live: Option<FrameStats>,
+    pub frame_ms_10s: Vec<f32>,
+    pub sample: Sample,
+    pub net: NetWindow,
+    pub server_ms: Option<f64>,
+    pub gateway_ms: Option<f64>,
+    pub history: History,
+    pub events: Vec<Event>,
+    pub recording: bool,
+    pub report: Option<Report>,
+}
+
+pub struct Core {
+    own_pid: u32,
+    history: History,
+    session: Option<Session>,
+    recording: Option<Recording>,
+    picked: Option<u32>,
+    presenting: Vec<(u32, String)>,
+    sample: Sample,
+    server_ms: Option<f64>,
+    gateway_ms: Option<f64>,
+    pings: VecDeque<Option<f64>>,
+    now: String,
+    report: Option<Report>,
+    /// The last finished session, for the report's Export button.
+    pub last_session: Option<Capture>,
+    /// A recording that just ended, waiting to be written to disk.
+    pub pending_recording: Option<Capture>,
+}
+
+fn push<T>(q: &mut VecDeque<T>, v: T, cap: usize) {
+    q.push_back(v);
+    while q.len() > cap { q.pop_front(); }
+}
+
+fn ignored(name: &str) -> bool { IGNORE.contains(&name.to_ascii_lowercase().as_str()) }
+
+fn med(rows: &[Row], f: impl Fn(&Second) -> Option<f64>) -> Option<f64> {
+    median(&rows.iter().filter_map(|r| f(&r.second)).collect::<Vec<_>>())
+}
+
+impl Core {
+    pub fn new(own_pid: u32) -> Core {
+        Core {
+            own_pid,
+            history: History::default(),
+            session: None,
+            recording: None,
+            picked: None,
+            presenting: vec![],
+            sample: Sample::default(),
+            server_ms: None,
+            gateway_ms: None,
+            pings: VecDeque::new(),
+            now: String::new(),
+            report: None,
+            last_session: None,
+            pending_recording: None,
+        }
+    }
+
+    /// Switch "the game" to another presenting process.
+    pub fn pick(&mut self, pid: u32) { self.picked = Some(pid); }
+
+    pub fn tick(&mut self, mut t: Tick) -> Vec<Out> {
+        let mut out = vec![];
+        self.now = t.now.clone();
+        // (pid, name, frames this second, in a game folder)
+        let mut presenting: Vec<(u32, String, usize, bool)> = t.frames.iter()
+            .filter(|(pid, f)| !f.is_empty() && **pid != self.own_pid)
+            .filter_map(|(pid, f)| t.procs.get(pid).filter(|p| !ignored(&p.name)).map(|p| (*pid, p.name.clone(), f.len(), p.in_game_dir)))
+            .collect();
+        presenting.sort_by(|a, b| b.2.cmp(&a.2));
+        self.presenting = presenting.iter().map(|p| (p.0, p.1.clone())).collect();
+
+        if let Some(s) = &mut self.session {
+            s.gone = if t.procs.contains_key(&s.pid) { 0 } else { s.gone + 1 };
+            s.idle = if t.frames.get(&s.pid).is_some_and(|f| !f.is_empty()) { 0 } else { s.idle + 1 };
+            let picked_other = self.picked.is_some_and(|p| p != s.pid && presenting.iter().any(|x| x.0 == p));
+            // A launcher that stopped presenting while a real game presents.
+            let launcher_handoff = s.idle >= GONE_SECS && presenting.iter().any(|x| x.0 != s.pid && x.3);
+            if s.gone >= GONE_SECS || picked_other || launcher_handoff { out.extend(self.end_session()); }
+        }
+        if self.session.is_none() {
+            let cand = self.picked.and_then(|p| presenting.iter().find(|x| x.0 == p))
+                .or_else(|| presenting.iter().find(|x| x.3))
+                .or_else(|| presenting.iter().find(|x| x.2 >= FALLBACK_MIN_FRAMES));
+            if let Some(c) = cand {
+                self.session = Some(Session {
+                    pid: c.0, game: c.1.clone(), started: t.now.clone(), frames: vec![], sec_frames: VecDeque::new(), rows: vec![],
+                    events: vec![], gone: 0, idle: 0, in_spike: false, in_drop: false,
+                });
+                self.report = None;
+                out.push(Out::Started(c.1.clone()));
+            }
+        }
+
+        let mut fps = None;
+        if let Some(s) = &mut self.session {
+            let fr = t.frames.remove(&s.pid).unwrap_or_default();
+            fps = frame_stats(&fr).map(|x| x.fps);
+            s.frames.extend_from_slice(&fr);
+            push(&mut s.sec_frames, fr.len(), LIVE_SECS);
+            let (own, game) = (self.own_pid, s.pid);
+            let second = Second {
+                t: s.rows.len() as u32,
+                server_ms: t.server_ms,
+                gateway_ms: t.gateway_ms,
+                fps,
+                gpu_pct: t.sample.gpu_pct,
+                vram_used_mb: t.sample.vram_used_mb,
+                vram_total_mb: t.sample.vram_total_mb,
+                core_max_pct: t.sample.cores_pct.iter().copied().reduce(f64::max),
+                top_cpu: t.sample.proc_cpu.iter().find(|(p, ..)| *p != own && *p != game).map(|(_, n, c)| (n.clone(), *c)),
+                top_net: t.top_net.clone(),
+            };
+            if s.rows.len() >= MIN_SECONDS {
+                let spike = med(&s.rows, |x| x.server_ms).is_some_and(|m| ping_spike(&second, m));
+                if spike && !s.in_spike {
+                    let (cause, evidence) = verdict_ping(&second, med(&s.rows, |x| x.gateway_ms));
+                    s.events.push(Event { t: second.t, kind: Kind::PingSpike, cause, evidence });
+                }
+                s.in_spike = spike;
+                let fps_med = med(&s.rows, |x| x.fps);
+                let drop = fps.zip(fps_med).is_some_and(|(f, m)| !drop_windows(&[f], m).is_empty());
+                if drop && !s.in_drop {
+                    let (cause, evidence) = verdict_fps(&second, fps_med.unwrap_or_default());
+                    s.events.push(Event { t: second.t, kind: Kind::FpsDrop, cause, evidence });
+                }
+                s.in_drop = drop;
+            }
+            let mut sample = t.sample.clone();
+            sample.proc_cpu.clear();
+            s.rows.push(Row { second, sample });
+        }
+
+        let (h, x) = (&mut self.history, &t.sample);
+        for (q, v) in [
+            (&mut h.fps, fps), (&mut h.cpu, x.cpu_pct), (&mut h.ghz, x.cpu_ghz), (&mut h.gpu, x.gpu_pct), (&mut h.gpu_mhz, x.gpu_mhz),
+            (&mut h.gpu_temp, x.gpu_temp_c), (&mut h.gpu_power, x.gpu_power_pct), (&mut h.fan, x.fan_rpm.map(f64::from)),
+            (&mut h.vram, x.vram_used_mb), (&mut h.ram, Some(x.ram_used_mb)), (&mut h.server, t.server_ms), (&mut h.gateway, t.gateway_ms),
+        ] { push(q, v, HISTORY); }
+        push(&mut self.pings, t.server_ms, PING_WINDOW);
+        (self.server_ms, self.gateway_ms) = (t.server_ms, t.gateway_ms);
+        self.sample = t.sample;
+        out
+    }
+
+    fn capture(s: &Session, started: &str, frame0: usize, row0: usize, event0: usize) -> Capture {
+        Capture {
+            game: s.game.clone(),
+            started: started.to_string(),
+            frames: s.frames[frame0..].to_vec(),
+            rows: s.rows[row0..].to_vec(),
+            events: s.events[event0..].to_vec(),
+        }
+    }
+
+    fn end_session(&mut self) -> Vec<Out> {
+        let Some(s) = self.session.take() else { return vec![] };
+        if self.picked == Some(s.pid) { self.picked = None; }
+        let mut out = vec![];
+        if let Some(r) = self.recording.take() {
+            let c = Self::capture(&s, &r.started, r.frame0, r.row0, r.event0);
+            if let Some(rep) = c.report() { out.push(Out::RecordingEnded(rep)); self.pending_recording = Some(c); }
+        }
+        let c = Self::capture(&s, &s.started, 0, 0, 0);
+        if let Some(rep) = c.report() {
+            self.report = Some(rep.clone());
+            out.push(Out::Ended(rep));
+            self.last_session = Some(c);
+        }
+        out
+    }
+
+    /// Start (`true`) or stop (`false`) a benchmark recording. Stopping returns its report.
+    pub fn record(&mut self, on: bool) -> Result<Option<Report>, String> {
+        let Some(s) = &self.session else {
+            return if on { Err("Start a game first".into()) } else { Ok(None) };
+        };
+        if on {
+            if self.recording.is_none() {
+                self.recording = Some(Recording { started: self.now.clone(), frame0: s.frames.len(), row0: s.rows.len(), event0: s.events.len() });
+            }
+            return Ok(None);
+        }
+        let Some(r) = self.recording.take() else { return Ok(None) };
+        let c = Self::capture(s, &r.started, r.frame0, r.row0, r.event0);
+        let rep = c.report().ok_or("Nothing was recorded: the game didn't draw any frames")?;
+        self.pending_recording = Some(c);
+        Ok(Some(rep))
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let (live, recent) = match &self.session {
+            Some(s) => {
+                let n: usize = s.sec_frames.iter().sum();
+                let recent = s.frames[s.frames.len() - n..].to_vec();
+                (frame_stats(&recent), recent)
+            }
+            None => (None, vec![]),
+        };
+        Snapshot {
+            game: self.session.as_ref().map(|s| s.game.clone()),
+            presenting: self.presenting.clone(),
+            live,
+            frame_ms_10s: recent,
+            sample: self.sample.clone(),
+            net: net_window(&self.pings.iter().copied().collect::<Vec<_>>()),
+            server_ms: self.server_ms,
+            gateway_ms: self.gateway_ms,
+            history: self.history.clone(),
+            events: self.session.as_ref().map(|s| s.events.clone()).unwrap_or_default(),
+            recording: self.recording.is_some(),
+            report: self.report.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(pid: u32) -> HashMap<u32, Proc> { HashMap::from([(pid, Proc { name: format!("game{pid}.exe"), in_game_dir: true })]) }
+    fn tick(procs: HashMap<u32, Proc>, frames: &[(u32, usize, f32)]) -> Tick {
+        Tick {
+            frames: frames.iter().map(|(p, n, ms)| (*p, vec![*ms; *n])).collect(),
+            procs,
+            sample: Sample { gpu_pct: Some(50.0), ..Default::default() },
+            server_ms: Some(20.0),
+            gateway_ms: Some(2.0),
+            top_net: None,
+            now: "2026-12-10 21-05".into(),
+        }
+    }
+    fn ended(out: &[Out]) -> Option<&Report> { out.iter().find_map(|o| if let Out::Ended(r) = o { Some(r) } else { None }) }
+
+    #[test]
+    fn session_restart_is_clean() {
+        let mut c = Core::new(1);
+        let mut reports = vec![];
+        for _ in 0..3 { reports.extend(c.tick(tick(game(7), &[(7, 60, 16.667)]))); }
+        for _ in 0..6 { reports.extend(c.tick(tick(HashMap::new(), &[]))); }
+        for _ in 0..2 { reports.extend(c.tick(tick(game(9), &[(9, 60, 16.667)]))); }
+        for _ in 0..6 { reports.extend(c.tick(tick(HashMap::new(), &[]))); }
+        let r: Vec<&Report> = reports.iter().filter_map(|o| ended(std::slice::from_ref(o))).collect();
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].game.as_str(), r[0].stats.frames), ("game7.exe", 180));
+        assert_eq!((r[1].game.as_str(), r[1].stats.frames), ("game9.exe", 120));
+    }
+
+    #[test]
+    fn alt_tab_keeps_session() {
+        let mut c = Core::new(1);
+        c.tick(tick(game(7), &[(7, 60, 16.667)]));
+        for _ in 0..20 { assert!(ended(&c.tick(tick(game(7), &[]))).is_none()); }
+        assert_eq!(c.snapshot().game.as_deref(), Some("game7.exe"));
+    }
+
+    #[test]
+    fn ignored_presenters_never_start_a_session() {
+        let mut c = Core::new(1);
+        let procs = HashMap::from([(5, Proc { name: "dwm.exe".into(), in_game_dir: false }), (1, Proc { name: "gamer-net-doctor.exe".into(), in_game_dir: false })]);
+        c.tick(tick(procs, &[(5, 60, 16.667), (1, 60, 16.667)]));
+        assert!(c.snapshot().game.is_none());
+    }
+
+    #[test]
+    fn idle_history_is_bounded() {
+        let mut c = Core::new(1);
+        for _ in 0..10_000 { c.tick(tick(HashMap::new(), &[])); }
+        let s = c.snapshot();
+        assert_eq!(s.history.cpu.len(), 60);
+        assert!(s.game.is_none());
+    }
+
+    #[test]
+    fn report_events_use_session_medians() {
+        let mut c = Core::new(1);
+        for _ in 0..20 { c.tick(tick(game(7), &[(7, 100, 10.0)])); }
+        let mut bad = tick(game(7), &[(7, 40, 25.0)]);
+        bad.sample.gpu_pct = Some(99.0);
+        bad.server_ms = Some(80.0);
+        c.tick(bad);
+        let ev = c.snapshot().events;
+        assert!(ev.iter().any(|e| e.kind == Kind::FpsDrop && e.cause == "Your GPU was maxed out"), "{ev:?}");
+        assert!(ev.iter().any(|e| e.kind == Kind::PingSpike && e.cause == "Your internet provider or the game server"), "{ev:?}");
+    }
+
+    #[test]
+    fn long_spike_is_one_event() {
+        let mut c = Core::new(1);
+        for _ in 0..20 { c.tick(tick(game(7), &[(7, 100, 10.0)])); }
+        for _ in 0..4 { let mut t = tick(game(7), &[(7, 100, 10.0)]); t.server_ms = Some(90.0); c.tick(t); }
+        assert_eq!(c.snapshot().events.iter().filter(|e| e.kind == Kind::PingSpike).count(), 1);
+    }
+
+    #[test]
+    fn record_needs_a_game() {
+        let mut c = Core::new(1);
+        assert_eq!(c.record(true).unwrap_err(), "Start a game first");
+    }
+
+    #[test]
+    fn record_stops_on_game_exit() {
+        let mut c = Core::new(1);
+        c.tick(tick(game(7), &[(7, 60, 16.667)]));
+        c.record(true).unwrap();
+        c.tick(tick(game(7), &[(7, 60, 16.667)]));
+        let mut outs = vec![];
+        for _ in 0..6 { outs.extend(c.tick(tick(HashMap::new(), &[]))); }
+        let rec = outs.iter().find_map(|o| if let Out::RecordingEnded(r) = o { Some(r) } else { None }).expect("recording report");
+        assert_eq!(rec.stats.frames, 60, "only frames since Record was pressed");
+        assert!(!c.snapshot().recording);
+    }
+}
+
+// ---- Runtime: feeds `Core` from ETW, sensors and pings once a second. ----
+
+use super::{netwatch, present, sensors::Sensors};
+use std::sync::{Arc, Mutex};
+use tauri::Emitter;
+
+pub type Shared = Arc<Mutex<Core>>;
+pub const TRACE_NAMES: [&str; 2] = ["GamerNetDoctor-Monitor", "GamerNetDoctor-MonitorNet"];
+
+/// Stop our ETW sessions (also clears ones a crash left behind; Windows keeps them otherwise).
+pub fn stop_traces() {
+    for n in TRACE_NAMES { let _ = ferrisetw::trace::stop_trace_by_name(n); }
+}
+
+fn local_now() -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}-{:02} {:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
+}
+
+impl Core {
+    pub fn game_pid(&self) -> Option<u32> { self.session.as_ref().map(|s| s.pid) }
+}
+
+/// Start the always-on monitor on its own thread. Needs ETW access (see `access`).
+pub fn start(app: tauri::AppHandle, regions: Vec<crate::regions::Region>) -> Shared {
+    let core: Shared = Arc::new(Mutex::new(Core::new(std::process::id())));
+    let c = core.clone();
+    std::thread::spawn(move || run(app, c, regions));
+    core
+}
+
+fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>) {
+    use ferrisetw::trace::UserTrace;
+    stop_traces();
+    let sink = Arc::new(present::PresentSink::default());
+    let mut tb = UserTrace::new().named(TRACE_NAMES[0].to_string());
+    for p in present::providers(sink.clone()) { tb = tb.enable(p); }
+    let _present_trace = match tb.start_and_process() {
+        Ok(t) => t,
+        Err(e) => { let _ = app.emit("monitor-error", format!("Couldn't read frame timings from Windows: {e:?}")); return; }
+    };
+    // Optional: without it, "<app> was using your internet" can't be told.
+    let net_bytes: Arc<Mutex<HashMap<u32, u64>>> = Arc::default();
+    let _net_trace = UserTrace::new().named(TRACE_NAMES[1].to_string()).enable(crate::netusage::provider(net_bytes.clone())).start_and_process().ok();
+
+    let mut freq = 0i64;
+    unsafe { let _ = windows::Win32::System::Performance::QueryPerformanceFrequency(&mut freq); }
+    let dirs = crate::games::game_dirs();
+    let mut sensors = Sensors::new();
+    let mut prev: HashMap<u32, u64> = HashMap::new();
+    let mut server = netwatch::server_target(&regions);
+    loop {
+        let started = std::time::Instant::now();
+        let (server_ms, gateway_ms) = netwatch::ping_pair(server, crate::icmp::default_gateway());
+        let game_pid = core.lock().unwrap().game_pid();
+        let mut sample = sensors.sample(game_pid);
+        let all = std::mem::take(&mut sample.procs);
+        let frames = sink.take().into_iter().map(|(pid, ts)| {
+            let f = present::to_frame_ms(&ts, freq as u64, prev.get(&pid).copied());
+            if let Some(m) = ts.iter().max() { prev.insert(pid, *m); }
+            (pid, f)
+        }).collect();
+        prev.retain(|pid, _| all.contains_key(pid));
+        let names: HashMap<u32, String> = all.iter().map(|(p, (n, _))| (*p, n.clone())).collect();
+        let bytes = std::mem::take(&mut *net_bytes.lock().unwrap());
+        let procs = all.into_iter()
+            .map(|(pid, (name, exe))| (pid, Proc { in_game_dir: exe.is_some_and(|e| dirs.iter().any(|d| e.starts_with(d))), name }))
+            .collect();
+        let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now() };
+        let (outs, snap) = { let mut c = core.lock().unwrap(); let o = c.tick(tick); (o, c.snapshot()) };
+        for o in outs {
+            match o {
+                Out::Started(g) => { server = netwatch::server_target(&regions); let _ = app.emit("monitor-session", serde_json::json!({ "started": g })); }
+                Out::Ended(r) => { let _ = app.emit("monitor-session", serde_json::json!({ "ended": r })); }
+                Out::RecordingEnded(r) => { let _ = app.emit("monitor-recording", r); }
+            }
+        }
+        let _ = app.emit("monitor-tick", snap);
+        std::thread::sleep(std::time::Duration::from_secs(1).saturating_sub(started.elapsed()));
+    }
+}

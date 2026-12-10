@@ -32,6 +32,9 @@ pub struct Sample {
     /// (pid, exe, % of total CPU), busiest first.
     #[serde(skip)]
     pub proc_cpu: Vec<(u32, String, f64)>,
+    /// Every running process: pid -> (exe name, exe path).
+    #[serde(skip)]
+    pub procs: HashMap<u32, (String, Option<std::path::PathBuf>)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -190,6 +193,9 @@ impl Sensors {
             procs.sort_by(|a, b| b.2.total_cmp(&a.2));
             procs.truncate(10);
             s.proc_cpu = procs;
+            s.procs = sys.processes().iter()
+                .map(|(pid, p)| (pid.as_u32(), (p.name().to_string_lossy().into_owned(), p.exe().map(|e| e.to_path_buf()))))
+                .collect();
         }
         s
     }
@@ -242,5 +248,19 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(1));
         let x = s.sample(None);
         println!("{:#?}", Sample { proc_cpu: x.proc_cpu.into_iter().take(3).collect(), ..x });
+    }
+}
+
+#[cfg(test)]
+mod cost {
+    /// Manual: average time one `sample()` takes (the per-second CPU cost of the sensors).
+    #[test]
+    #[ignore]
+    fn sample_cost() {
+        let mut s = super::Sensors::new();
+        let _ = s.sample(None);
+        let t = std::time::Instant::now();
+        for _ in 0..10 { let _ = s.sample(None); }
+        println!("sample(): {:.1} ms each", t.elapsed().as_secs_f64() * 100.0);
     }
 }

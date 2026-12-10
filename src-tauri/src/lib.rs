@@ -16,7 +16,7 @@ pub mod speedtest;
 pub mod stats;
 pub mod wifi;
 
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 #[tauri::command]
 async fn quick_test(app: tauri::AppHandle) -> Result<speedtest::QuickResult, String> {
@@ -153,8 +153,47 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(Monitor::default())
+        .setup(|app| {
+            // Always-on monitor, once ETW access exists (otherwise the Monitor page shows the setup card).
+            if monitor::access::check() == monitor::access::Access::Ready {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let regions = load_regions().await;
+                    let core = monitor::service::start(h.clone(), regions);
+                    *h.state::<Monitor>().0.lock().unwrap() = Some(core);
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin, monitor_snapshot, monitor_pick, monitor_record])
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, e| if let tauri::RunEvent::Exit = e { monitor::service::stop_traces() });
+}
+
+/// The running monitor, once started.
+#[derive(Default)]
+struct Monitor(std::sync::Mutex<Option<monitor::service::Shared>>);
+
+fn with_core<T>(m: &tauri::State<Monitor>, f: impl FnOnce(&mut monitor::service::Core) -> T) -> Option<T> {
+    let core = m.0.lock().unwrap().clone()?;
+    let mut c = core.lock().unwrap();
+    Some(f(&mut c))
+}
+
+#[tauri::command]
+fn monitor_snapshot(m: tauri::State<Monitor>) -> Option<monitor::service::Snapshot> {
+    with_core(&m, |c| c.snapshot())
+}
+
+#[tauri::command]
+fn monitor_pick(m: tauri::State<Monitor>, pid: u32) {
+    with_core(&m, |c| c.pick(pid));
+}
+
+#[tauri::command]
+fn monitor_record(m: tauri::State<Monitor>, on: bool) -> Result<Option<monitor::service::Report>, String> {
+    with_core(&m, |c| c.record(on)).unwrap_or(Err("Game monitor isn't running".into()))
 }
 
