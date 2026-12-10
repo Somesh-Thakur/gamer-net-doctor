@@ -44,6 +44,8 @@ pub struct Tick {
     pub now: String,
     /// Process that owns the window in front; None when unknown.
     pub foreground: Option<u32>,
+    /// Processes with a visible top-level window (a tabbed-out fullscreen game draws nothing but still has one).
+    pub windowed: std::collections::HashSet<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -207,7 +209,11 @@ impl Core {
         if self.session.is_none() {
             let cand = self.picked.and_then(|p| presenting.iter().find(|x| x.0 == p))
                 .or_else(|| presenting.iter().find(|x| x.3))
-                .or_else(|| presenting.iter().find(|x| x.2 >= FALLBACK_MIN_FRAMES));
+                .or_else(|| presenting.iter().find(|x| x.2 >= FALLBACK_MIN_FRAMES)).cloned()
+                // A tabbed-out fullscreen game draws nothing, but it is running from a game folder and has a window.
+                .or_else(|| t.procs.iter()
+                    .filter(|(pid, p)| p.in_game_dir && **pid != self.own_pid && !ignored(&p.name) && t.windowed.contains(pid))
+                    .min_by_key(|(pid, _)| **pid).map(|(pid, p)| (*pid, p.name.clone(), 0, true)));
             if let Some(c) = cand {
                 self.session = Some(Session {
                     pid: c.0, game: c.1.clone(), in_game_dir: c.3, started: t.now.clone(), frames: vec![], sec_frames: VecDeque::new(), rows: vec![],
@@ -357,7 +363,7 @@ mod tests {
             gateway_ms: Some(2.0),
             top_net: None,
             now: "2026-12-10 21-05".into(),
-            foreground: None,
+            foreground: None, windowed: Default::default(),
         }
     }
     fn ended(out: &[Out]) -> Option<&Report> { out.iter().find_map(|o| if let Out::Ended(r) = o { Some(r) } else { None }) }
@@ -523,11 +529,12 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
         sink.retain(&all.keys().copied().collect());
         let names: HashMap<u32, String> = all.iter().map(|(p, (n, _))| (*p, n.clone())).collect();
         let bytes = std::mem::take(&mut *net_bytes.lock().unwrap());
+        let windowed = crate::cleanup::windowed_pids();
         let procs = all.into_iter()
-            .map(|(pid, (name, exe))| (pid, exe.or_else(|| frames.contains_key(&pid).then(|| image_path(pid)).flatten()), name))
+            .map(|(pid, (name, exe))| (pid, exe.or_else(|| (frames.contains_key(&pid) || windowed.contains(&pid)).then(|| image_path(pid)).flatten()), name))
             .map(|(pid, exe, name)| (pid, Proc { in_game_dir: exe.is_some_and(|e| is_game_exe(&e, &dirs)), name }))
             .collect();
-        let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now(), foreground: foreground_pid() };
+        let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now(), foreground: foreground_pid(), windowed };
         let (outs, snap) = { let mut c = core.lock().unwrap(); let o = c.tick(tick); (o, c.snapshot()) };
         for o in outs {
             match o {
@@ -552,7 +559,7 @@ mod review_tests {
         list.iter().map(|(p, n, g)| (*p, Proc { name: n.to_string(), in_game_dir: *g })).collect()
     }
     fn tick(p: HashMap<u32, Proc>, frames: &[(u32, usize)]) -> Tick {
-        Tick { frames: frames.iter().map(|(pid, n)| (*pid, vec![10.0; *n])).collect(), procs: p, sample: Sample::default(), foreground: None,
+        Tick { frames: frames.iter().map(|(pid, n)| (*pid, vec![10.0; *n])).collect(), procs: p, sample: Sample::default(), foreground: None, windowed: Default::default(),
             server_ms: None, gateway_ms: None, top_net: None, now: "2026-12-10 21-05".into() }
     }
 
@@ -587,7 +594,7 @@ mod wallpaper_tests {
         let mut c = Core::new(1);
         for (pid, name) in [(5, "Stillframe.exe"), (6, "wallpaper64.exe"), (7, "Lively.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
-                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None };
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None, windowed: Default::default() };
             c.tick(t);
             assert!(c.snapshot().game.is_none(), "{name}");
         }
@@ -602,7 +609,7 @@ mod desktop_app_tests {
         let mut c = Core::new(1);
         for (pid, name) in [(5, "claude.exe"), (6, "ChatGPT.exe"), (7, "Code.exe"), (8, "RiotClientServices.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
-                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None };
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None, windowed: Default::default() };
             c.tick(t);
             assert!(c.snapshot().game.is_none(), "{name}");
         }
@@ -651,4 +658,23 @@ mod game_exe_tests {
 
 fn is_game_exe(exe: &std::path::Path, dirs: &[std::path::PathBuf]) -> bool {
     dirs.iter().any(|d| exe.starts_with(d)) || crate::games::in_launcher_games_folder(exe)
+}
+
+#[cfg(test)]
+mod tabbed_out_tests {
+    use super::*;
+    fn t(procs: HashMap<u32, Proc>, windowed: &[u32]) -> Tick {
+        Tick { frames: HashMap::new(), procs, sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None,
+            now: String::new(), foreground: None, windowed: windowed.iter().copied().collect() }
+    }
+    #[test]
+    fn tabbed_out_game_with_a_window_is_picked_before_it_draws() {
+        let mut c = Core::new(1);
+        let procs = || HashMap::from([(7, Proc { name: "VALORANT-Win64-Shipping.exe".into(), in_game_dir: true }),
+                                      (8, Proc { name: "CrashHandler.exe".into(), in_game_dir: true })]);
+        c.tick(t(procs(), &[]));
+        assert!(c.snapshot().game.is_none(), "no window, no frames: not a game yet");
+        c.tick(t(procs(), &[7]));
+        assert_eq!(c.snapshot().game.as_deref(), Some("VALORANT-Win64-Shipping.exe"));
+    }
 }

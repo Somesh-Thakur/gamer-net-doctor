@@ -69,6 +69,22 @@ fn fullscreen_pids() -> HashSet<u32> {
     set
 }
 
+/// Processes owning a visible top-level window (minimized ones included).
+pub fn windowed_pids() -> HashSet<u32> {
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let set = unsafe { &mut *(lp.0 as *mut HashSet<u32>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            set.insert(pid);
+        }
+        BOOL(1)
+    }
+    let mut set = HashSet::new();
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut set as *mut HashSet<u32> as isize)) };
+    set
+}
+
 fn refresh(s: &mut System) {
     s.refresh_processes_specifics(
         ProcessesToUpdate::All,
