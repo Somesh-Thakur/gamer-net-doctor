@@ -499,7 +499,11 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
             match o {
                 Out::Started(g) => { server = netwatch::server_target(&regions); let _ = app.emit("monitor-session", serde_json::json!({ "started": g })); }
                 Out::Ended(r) => { let _ = app.emit("monitor-session", serde_json::json!({ "ended": r })); }
-                Out::RecordingEnded(r) => { let _ = app.emit("monitor-recording", r); }
+                Out::RecordingEnded(mut r) => {
+                    let cap = core.lock().unwrap().pending_recording.take();
+                    r.folder = cap.and_then(|c| super::export::write(&super::export::export_root(), &c).ok()).map(|d| d.display().to_string());
+                    let _ = app.emit("monitor-recording", r);
+                }
             }
         }
         let _ = app.emit("monitor-tick", snap);

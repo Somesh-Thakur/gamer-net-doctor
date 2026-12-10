@@ -166,7 +166,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin, monitor_snapshot, monitor_pick, monitor_record])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin, monitor_snapshot, monitor_pick, monitor_record, monitor_export_session, monitor_open_folder])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_, e| if let tauri::RunEvent::Exit = e { monitor::service::stop_traces() });
@@ -192,8 +192,34 @@ fn monitor_pick(m: tauri::State<Monitor>, pid: u32) {
     with_core(&m, |c| c.pick(pid));
 }
 
+/// Start or stop a benchmark recording; stopping saves its CSV files and returns the report with the folder.
 #[tauri::command]
 fn monitor_record(m: tauri::State<Monitor>, on: bool) -> Result<Option<monitor::service::Report>, String> {
-    with_core(&m, |c| c.record(on)).unwrap_or(Err("Game monitor isn't running".into()))
+    use monitor::export;
+    with_core(&m, |c| {
+        let Some(mut r) = c.record(on)? else { return Ok(None) };
+        if let Some(cap) = c.pending_recording.take() {
+            r.folder = Some(export::write(&export::export_root(), &cap).map_err(|e| format!("Couldn't save the CSV files: {e}"))?.display().to_string());
+        }
+        Ok(Some(r))
+    })
+    .unwrap_or(Err("Game monitor isn't running".into()))
+}
+
+/// Save the last finished session's CSV files; returns the folder.
+#[tauri::command]
+fn monitor_export_session(m: tauri::State<Monitor>) -> Result<String, String> {
+    use monitor::export;
+    let cap = with_core(&m, |c| c.last_session.clone()).flatten().ok_or("There's no finished session to export yet")?;
+    export::write(&export::export_root(), &cap).map(|d| d.display().to_string()).map_err(|e| format!("Couldn't save the CSV files: {e}"))
+}
+
+/// Open an export folder in Explorer. Only folders inside Documents\Gamer Net Doctor.
+#[tauri::command]
+fn monitor_open_folder(path: String) -> Result<(), String> {
+    let root = std::fs::canonicalize(monitor::export::export_root()).map_err(|e| e.to_string())?;
+    let dir = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !dir.starts_with(&root) || !dir.is_dir() { return Err("That folder isn't a Game monitor export".into()); }
+    std::process::Command::new("explorer").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
