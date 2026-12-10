@@ -106,6 +106,35 @@ async fn undo_all() -> Result<fixes::ApplyReport, String> {
     tauri::async_runtime::spawn_blocking(fixes::undo_all_elevated).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn monitor_access() -> monitor::access::Access {
+    monitor::access::check()
+}
+
+/// One admin prompt that adds this user to Performance Log Users; takes effect after signing out and back in.
+#[tauri::command]
+async fn monitor_setup() -> Result<(), String> {
+    let sid = monitor::access::current_user_sid()?;
+    tauri::async_runtime::spawn_blocking(move || match elevate::run_elevated::<String, Result<(), String>>("join-perf-log-users", &sid) {
+        Ok(r) => r,
+        Err(elevate::ElevateError::Declined) => Err("Setup was cancelled".into()),
+        Err(elevate::ElevateError::Failed(e)) => Err(e),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Just this time": relaunch elevated, straight to the Monitor page, and close this copy.
+#[tauri::command]
+fn monitor_restart_admin(app: tauri::AppHandle) -> Result<(), String> {
+    use windows::{Win32::UI::Shell::ShellExecuteW, Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL, core::HSTRING};
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let r = unsafe { ShellExecuteW(None, &HSTRING::from("runas"), &HSTRING::from(exe.as_os_str()), &HSTRING::from("--open-monitor"), None, SW_SHOWNORMAL) };
+    if (r.0 as isize) <= 32 { return Err("Windows didn't start the app as admin".into()); }
+    app.exit(0);
+    Ok(())
+}
+
 /// Entry for the elevated helper copy (`--<mode> <in> <out>`). Returns the exit code, or None for a normal launch.
 pub fn elevated_main() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
@@ -114,6 +143,7 @@ pub fn elevated_main() -> Option<i32> {
         "--measure-net" => elevate::serve(inp, out, |secs: u64| netusage::measure(std::time::Duration::from_secs(secs))),
         "--apply-fixes" => elevate::serve(inp, out, fixes::apply),
         "--undo-fixes" => elevate::serve(inp, out, fixes::undo_all),
+        "--join-perf-log-users" => elevate::serve(inp, out, monitor::access::join_group),
         _ => return None,
     })
 }
@@ -123,7 +153,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
