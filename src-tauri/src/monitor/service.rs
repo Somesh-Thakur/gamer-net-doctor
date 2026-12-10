@@ -109,6 +109,8 @@ struct Session {
     gone: u32,
     idle: u32,
     in_spike: bool,
+    /// The game was in front last second too.
+    was_front: bool,
     in_drop: bool,
 }
 
@@ -217,7 +219,7 @@ impl Core {
             if let Some(c) = cand {
                 self.session = Some(Session {
                     pid: c.0, game: c.1.clone(), in_game_dir: c.3, started: t.now.clone(), frames: vec![], sec_frames: VecDeque::new(), rows: vec![],
-                    events: vec![], gone: 0, idle: 0, in_spike: false, in_drop: false,
+                    events: vec![], gone: 0, idle: 0, in_spike: false, in_drop: false, was_front: true,
                 });
                 self.report = None;
                 out.push(Out::Started(c.1.clone()));
@@ -253,7 +255,10 @@ impl Core {
                 let fps_med = med(&s.rows, |x| x.fps);
                 // A game in the background (alt-tab) draws few frames on purpose: not a stutter.
                 let in_front = t.foreground.is_none_or(|p| p == s.pid);
-                let drop = in_front && fps.zip(fps_med).is_some_and(|(f, m)| !drop_windows(&[f], m).is_empty());
+                // The first second back from alt-tab is still ramping up.
+                let steady = in_front && s.was_front;
+                s.was_front = in_front;
+                let drop = steady && fps.zip(fps_med).is_some_and(|(f, m)| !drop_windows(&[f], m).is_empty());
                 if drop && !s.in_drop {
                     let (cause, evidence) = verdict_fps(&second, fps_med.unwrap_or_default());
                     s.events.push(Event { t: second.t, kind: Kind::FpsDrop, cause, evidence });
@@ -415,6 +420,18 @@ mod tests {
         away.foreground = Some(99);
         c.tick(away);
         assert!(c.snapshot().events.is_empty(), "{:?}", c.snapshot().events);
+    }
+
+    #[test]
+    fn first_second_back_from_alt_tab_is_not_an_fps_drop() {
+        let mut c = Core::new(1);
+        let at = |front: u32, n: usize, ms: f32| { let mut x = tick(game(7), &[(7, n, ms)]); x.foreground = Some(front); x };
+        for _ in 0..20 { c.tick(at(7, 100, 10.0)); }
+        c.tick(at(99, 0, 10.0));
+        c.tick(at(7, 20, 50.0));
+        assert!(c.snapshot().events.is_empty(), "{:?}", c.snapshot().events);
+        c.tick(at(7, 20, 50.0));
+        assert_eq!(c.snapshot().events.len(), 1, "a real drop in front still counts");
     }
 
     #[test]
