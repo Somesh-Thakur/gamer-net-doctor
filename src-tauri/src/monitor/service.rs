@@ -42,6 +42,8 @@ pub struct Tick {
     pub top_net: Option<(String, u64)>,
     /// Local time, "YYYY-MM-DD HH-mm".
     pub now: String,
+    /// Process that owns the window in front; None when unknown.
+    pub foreground: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,7 +245,9 @@ impl Core {
                 }
                 s.in_spike = spike;
                 let fps_med = med(&s.rows, |x| x.fps);
-                let drop = fps.zip(fps_med).is_some_and(|(f, m)| !drop_windows(&[f], m).is_empty());
+                // A game in the background (alt-tab) draws few frames on purpose: not a stutter.
+                let in_front = t.foreground.is_none_or(|p| p == s.pid);
+                let drop = in_front && fps.zip(fps_med).is_some_and(|(f, m)| !drop_windows(&[f], m).is_empty());
                 if drop && !s.in_drop {
                     let (cause, evidence) = verdict_fps(&second, fps_med.unwrap_or_default());
                     s.events.push(Event { t: second.t, kind: Kind::FpsDrop, cause, evidence });
@@ -353,6 +357,7 @@ mod tests {
             gateway_ms: Some(2.0),
             top_net: None,
             now: "2026-12-10 21-05".into(),
+            foreground: None,
         }
     }
     fn ended(out: &[Out]) -> Option<&Report> { out.iter().find_map(|o| if let Out::Ended(r) = o { Some(r) } else { None }) }
@@ -394,6 +399,16 @@ mod tests {
         let s = c.snapshot();
         assert_eq!(s.history.cpu.len(), 60);
         assert!(s.game.is_none());
+    }
+
+    #[test]
+    fn alt_tab_is_not_an_fps_drop() {
+        let mut c = Core::new(1);
+        for _ in 0..20 { c.tick(tick(game(7), &[(7, 100, 10.0)])); }
+        let mut away = tick(game(7), &[(7, 2, 500.0)]);
+        away.foreground = Some(99);
+        c.tick(away);
+        assert!(c.snapshot().events.is_empty(), "{:?}", c.snapshot().events);
     }
 
     #[test]
@@ -511,7 +526,7 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
         let procs = all.into_iter()
             .map(|(pid, (name, exe))| (pid, Proc { in_game_dir: exe.is_some_and(|e| dirs.iter().any(|d| e.starts_with(d))), name }))
             .collect();
-        let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now() };
+        let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now(), foreground: foreground_pid() };
         let (outs, snap) = { let mut c = core.lock().unwrap(); let o = c.tick(tick); (o, c.snapshot()) };
         for o in outs {
             match o {
@@ -536,7 +551,7 @@ mod review_tests {
         list.iter().map(|(p, n, g)| (*p, Proc { name: n.to_string(), in_game_dir: *g })).collect()
     }
     fn tick(p: HashMap<u32, Proc>, frames: &[(u32, usize)]) -> Tick {
-        Tick { frames: frames.iter().map(|(pid, n)| (*pid, vec![10.0; *n])).collect(), procs: p, sample: Sample::default(),
+        Tick { frames: frames.iter().map(|(pid, n)| (*pid, vec![10.0; *n])).collect(), procs: p, sample: Sample::default(), foreground: None,
             server_ms: None, gateway_ms: None, top_net: None, now: "2026-12-10 21-05".into() }
     }
 
@@ -571,7 +586,7 @@ mod wallpaper_tests {
         let mut c = Core::new(1);
         for (pid, name) in [(5, "Stillframe.exe"), (6, "wallpaper64.exe"), (7, "Lively.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
-                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new() };
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None };
             c.tick(t);
             assert!(c.snapshot().game.is_none(), "{name}");
         }
@@ -586,9 +601,16 @@ mod desktop_app_tests {
         let mut c = Core::new(1);
         for (pid, name) in [(5, "claude.exe"), (6, "ChatGPT.exe"), (7, "Code.exe"), (8, "RiotClientServices.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
-                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new() };
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new(), foreground: None };
             c.tick(t);
             assert!(c.snapshot().game.is_none(), "{name}");
         }
     }
+}
+
+fn foreground_pid() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
 }
