@@ -1,4 +1,4 @@
-//! ThProc { in_game_dir: exe.is_some_and(|e| dirs.iter().any(|d| e.starts_with(d)) || crate::games::in_launcher_games_folder(&e)), name } monitor's brain: which process is the game, when sessions start and end, recording, events and history.
+//! The monitor's brain: which process is the game, when sessions start and end, recording, events and history.
 //! Pure state fed one `Tick` per second, so it is tested without ETW; `run` (below) feeds it from the real sources.
 use super::frames::{FrameStats, drop_windows, frame_stats};
 use super::sensors::Sample;
@@ -514,7 +514,7 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
         let game_pid = core.lock().unwrap().game_pid();
         let mut sample = sensors.sample(game_pid);
         let all = std::mem::take(&mut sample.procs);
-        let frames = sink.take().into_iter().map(|(pid, ts)| {
+        let frames: HashMap<u32, Vec<f32>> = sink.take().into_iter().map(|(pid, ts)| {
             let f = present::to_frame_ms(&ts, freq as u64, prev.get(&pid).copied());
             if let Some(m) = ts.iter().max() { prev.insert(pid, *m); }
             (pid, f)
@@ -524,7 +524,8 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
         let names: HashMap<u32, String> = all.iter().map(|(p, (n, _))| (*p, n.clone())).collect();
         let bytes = std::mem::take(&mut *net_bytes.lock().unwrap());
         let procs = all.into_iter()
-            .map(|(pid, (name, exe))| (pid, Proc { in_game_dir: exe.is_some_and(|e| dirs.iter().any(|d| e.starts_with(d))), name }))
+            .map(|(pid, (name, exe))| (pid, exe.or_else(|| frames.contains_key(&pid).then(|| image_path(pid)).flatten()), name))
+            .map(|(pid, exe, name)| (pid, Proc { in_game_dir: exe.is_some_and(|e| is_game_exe(&e, &dirs)), name }))
             .collect();
         let tick = Tick { frames, procs, sample, server_ms, gateway_ms, top_net: netwatch::top_other(&bytes, game_pid, &names), now: local_now(), foreground: foreground_pid() };
         let (outs, snap) = { let mut c = core.lock().unwrap(); let o = c.tick(tick); (o, c.snapshot()) };
@@ -613,4 +614,41 @@ fn foreground_pid() -> Option<u32> {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
     (pid != 0).then_some(pid)
+}
+
+#[cfg(test)]
+mod image_path_tests {
+    #[test]
+    fn reads_a_process_path_with_limited_rights() {
+        assert_eq!(super::image_path(std::process::id()), std::env::current_exe().ok());
+        assert_eq!(super::image_path(0xFFFF_FFF0), None);
+    }
+}
+
+/// Exe path through the limited query, which anti-cheat-protected games (Valorant) still allow.
+fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).into())
+    }
+}
+
+#[cfg(test)]
+mod game_exe_tests {
+    #[test]
+    fn riot_games_folder_is_a_game_folder() {
+        let p = std::path::Path::new(r"D:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe");
+        assert!(super::is_game_exe(p, &[]));
+        assert!(!super::is_game_exe(std::path::Path::new(r"C:\Tools\app.exe"), &[]));
+    }
+}
+
+fn is_game_exe(exe: &std::path::Path, dirs: &[std::path::PathBuf]) -> bool {
+    dirs.iter().any(|d| exe.starts_with(d)) || crate::games::in_launcher_games_folder(exe)
 }
