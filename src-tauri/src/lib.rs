@@ -166,10 +166,16 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin, monitor_snapshot, monitor_pick, monitor_record, monitor_export_session, monitor_open_folder])
+        .invoke_handler(tauri::generate_handler![quick_test, game_regions, set_my_region, my_region_ping, cleanup_scan, cleanup_close, cleanup_force, deep_scan, fix_all, can_undo, undo_all, monitor_access, monitor_setup, monitor_restart_admin, monitor_snapshot, monitor_pick, monitor_record, monitor_export_session, monitor_open_folder, launched_for_monitor])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_, e| if let tauri::RunEvent::Exit = e { monitor::service::stop_traces() });
+}
+
+/// True when the app was relaunched with "Just this time", so it opens on the Monitor page.
+#[tauri::command]
+fn launched_for_monitor() -> bool {
+    std::env::args().any(|a| a == "--open-monitor")
 }
 
 /// The running monitor, once started.

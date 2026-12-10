@@ -7,6 +7,8 @@
   import { page } from "$app/state";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { check, type Update } from "@tauri-apps/plugin-updater";
+  import { invoke } from "@tauri-apps/api/core";
+  import { goto } from "$app/navigation";
   let { children } = $props();
 
   let update = $state<Update | null>(null);
@@ -17,12 +19,15 @@
     installing = true;
     try { await update?.downloadAndInstall(); } catch { installing = false; }
   }
+  // Relaunched as admin from the Monitor page: go straight back there.
+  invoke<boolean>("launched_for_monitor").then((m) => { if (m) goto("/monitor"); }).catch(() => {});
   const win = getCurrentWindow();
   const dock = [
     { href: "/", label: "Test" },
     { href: "/scan", label: "Deep scan" },
     { href: "/cleanup", label: "Cleanup" },
     { href: "/regions", label: "Regions" },
+    { href: "/monitor", label: "Monitor" },
   ];
 </script>
 

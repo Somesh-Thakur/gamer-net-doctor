@@ -30,3 +30,24 @@ export const app = $state<{ quick: QuickResult | null; myRegion: RegionPing | nu
 export function goodToGame(q: QuickResult): boolean {
   return q.idle_ping_ms < 60 && q.jitter_ms < 10 && q.loss_pct < 1 && (q.grade === "A" || q.grade === "B");
 }
+
+// ---- Game monitor (mirrors src-tauri/src/monitor) ----
+export type Access = "Ready" | "NeedsSetup" | "SignOutPending";
+export type FrameStats = { fps: number; low1: number; low01: number; min_fps: number; max_fps: number; stability_pct: number; frames: number };
+export type Sample = {
+  cpu_pct: number | null; cores_pct: number[]; cpu_ghz: number | null; gpu_pct: number | null; gpu_mhz: number | null;
+  gpu_temp_c: number | null; gpu_power_pct: number | null; fan_rpm: number | null; vram_used_mb: number | null;
+  vram_total_mb: number | null; ram_used_mb: number; ram_total_mb: number;
+};
+export type MonitorEvent = { t: number; kind: "PingSpike" | "FpsDrop"; cause: string; evidence: string };
+export type Series = (number | null)[];
+export type History = {
+  fps: Series; cpu: Series; ghz: Series; gpu: Series; gpu_mhz: Series; gpu_temp: Series; gpu_power: Series;
+  fan: Series; vram: Series; ram: Series; server: Series; gateway: Series;
+};
+export type Report = { game: string; started: string; secs: number; stats: FrameStats; events: MonitorEvent[]; folder: string | null };
+export type Snapshot = {
+  game: string | null; presenting: [number, string][]; live: FrameStats | null; frame_ms_10s: number[]; sample: Sample;
+  net: { jitter_ms: number | null; loss_pct: number }; server_ms: number | null; gateway_ms: number | null;
+  history: History; events: MonitorEvent[]; recording: boolean; report: Report | null;
+};
