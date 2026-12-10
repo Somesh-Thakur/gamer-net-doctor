@@ -37,6 +37,14 @@ fn steam_root() -> Option<PathBuf> {
 }
 
 /// Install folders of every Steam and Epic game. Missing launchers → empty, never an error.
+/// Games from launchers whose library folders we do not parse (Riot, Xbox, EA, Ubisoft, GOG, Battle.net).
+pub fn in_launcher_games_folder(exe: &Path) -> bool {
+    let p = exe.to_string_lossy().to_ascii_lowercase();
+    let launcher_app = p.contains(r"\riot games\riot client\");
+    !launcher_app && [r"\riot games\", r"\xboxgames\", r"\ea games\", r"\ubisoft game launcher\games\", r"\gog galaxy\games\", r"\battle.net\games\"]
+        .iter().any(|s| p.contains(s))
+}
+
 pub fn game_dirs() -> Vec<PathBuf> {
     let epic = std::env::var_os("PROGRAMDATA").map(PathBuf::from).unwrap_or_default().join(r"Epic\EpicGamesLauncher\Data\Manifests");
     game_dirs_from(steam_root(), &epic)
@@ -89,5 +97,23 @@ mod tests {
     #[test]
     fn game_dirs_missing_steam_is_empty() {
         assert!(game_dirs_from(None, Path::new(r"Z:\does\not\exist")).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod launcher_path_tests {
+    use super::*;
+    #[test]
+    fn games_from_other_launchers_count_as_games() {
+        for p in [r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe",
+                  r"D:\XboxGames\Forza\Content\forza.exe", r"C:\Program Files\EA Games\FC 25\FC25.exe",
+                  r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Rainbow Six\R6.exe",
+                  r"C:\Program Files (x86)\GOG Galaxy\Games\Witcher\witcher3.exe"] {
+            assert!(in_launcher_games_folder(Path::new(p)), "{p}");
+        }
+        for p in [r"C:\Riot Games\Riot Client\RiotClientServices.exe",
+                  r"C:\Users\me\AppData\Local\AnthropicClaude\app-1.0\claude.exe"] {
+            assert!(!in_launcher_games_folder(Path::new(p)), "{p}");
+        }
     }
 }

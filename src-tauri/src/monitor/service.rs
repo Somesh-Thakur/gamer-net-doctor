@@ -1,4 +1,4 @@
-//! The monitor's brain: which process is the game, when sessions start and end, recording, events and history.
+//! ThProc { in_game_dir: exe.is_some_and(|e| dirs.iter().any(|d| e.starts_with(d)) || crate::games::in_launcher_games_folder(&e)), name } monitor's brain: which process is the game, when sessions start and end, recording, events and history.
 //! Pure state fed one `Tick` per second, so it is tested without ETW; `run` (below) feeds it from the real sources.
 use super::frames::{FrameStats, drop_windows, frame_stats};
 use super::sensors::Sample;
@@ -23,6 +23,10 @@ const IGNORE: &[&str] = &[
     "shellexperiencehost.exe", "startmenuexperiencehost.exe", "obs64.exe", "spotify.exe",
     // Live wallpapers draw frames all the time.
     "stillframe.exe", "wallpaper32.exe", "wallpaper64.exe", "lively.exe",
+    // Desktop apps built from web pages animate at 60 FPS.
+    "claude.exe", "chatgpt.exe", "code.exe", "cursor.exe", "slack.exe", "ms-teams.exe", "teams.exe", "whatsapp.exe", "notion.exe", "telegram.exe",
+    // Launchers, not games.
+    "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe", "epicgameslauncher.exe", "eadesktop.exe", "battle.net.exe",
 ];
 
 pub struct Proc { pub name: String, pub in_game_dir: bool }
@@ -566,6 +570,21 @@ mod wallpaper_tests {
     fn live_wallpapers_never_start_a_session() {
         let mut c = Core::new(1);
         for (pid, name) in [(5, "Stillframe.exe"), (6, "wallpaper64.exe"), (7, "Lively.exe")] {
+            let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new() };
+            c.tick(t);
+            assert!(c.snapshot().game.is_none(), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod desktop_app_tests {
+    use super::*;
+    #[test]
+    fn chat_and_desktop_apps_never_start_a_session() {
+        let mut c = Core::new(1);
+        for (pid, name) in [(5, "claude.exe"), (6, "ChatGPT.exe"), (7, "Code.exe"), (8, "RiotClientServices.exe")] {
             let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
                 sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new() };
             c.tick(t);
