@@ -39,19 +39,23 @@ fn top5(map: HashMap<u32, u64>) -> Vec<ProcNet> {
     v
 }
 
-/// Bytes sent+received per process over `window`. Needs admin (ETW session).
-pub fn measure(window: Duration) -> Result<Vec<ProcNet>, String> {
-    let totals: Arc<Mutex<HashMap<u32, u64>>> = Arc::default();
-    let t = totals.clone();
+/// Kernel-Network provider that adds each process's sent+received bytes into `totals`.
+pub fn provider(totals: Arc<Mutex<HashMap<u32, u64>>>) -> Provider {
     let cb = move |record: &EventRecord, locator: &SchemaLocator| {
         if !DATA_EVENTS.contains(&record.event_id()) { return; }
         let Ok(schema) = locator.event_schema(record) else { return };
         let p = Parser::create(record, &schema);
         if let (Ok(pid), Ok(size)) = (p.try_parse::<u32>("PID"), p.try_parse::<u32>("size")) {
-            *t.lock().unwrap().entry(pid).or_default() += size as u64;
+            *totals.lock().unwrap().entry(pid).or_default() += size as u64;
         }
     };
-    let provider = Provider::by_guid(KERNEL_NETWORK).add_callback(cb).build();
+    Provider::by_guid(KERNEL_NETWORK).add_callback(cb).build()
+}
+
+/// Bytes sent+received per process over `window`. Needs admin (ETW session).
+pub fn measure(window: Duration) -> Result<Vec<ProcNet>, String> {
+    let totals: Arc<Mutex<HashMap<u32, u64>>> = Arc::default();
+    let provider = provider(totals.clone());
     let trace = UserTrace::new()
         .named(format!("GamerNetDoctor-{}", std::process::id()))
         .enable(provider)
