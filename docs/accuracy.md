@@ -26,6 +26,6 @@ The test lines both frame lists up frame by frame, compares only the frames both
 |---|---|---|---|---|---|---|
 | Rocket League | DirectX 11 | | | | | |
 | Godot 4.6 frame test (tools/frame-test) | DirectX 12 | 8065 | 0.00% | 0.00% | 0.00% | Yes |
-| Valorant | DirectX 11 | | | | | |
+| Valorant (The Range, with alt-tabs) | DirectX 11 | 18046 | 0.00% | 0.00% | 0.00% | Yes |
 | R.E.P.O. | DirectX 11 | | | | | |
 | Godot 4.6 frame test (tools/frame-test) | Vulkan | 7565 | 0.00% | 0.01% | 0.00% | Yes |
