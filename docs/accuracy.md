@@ -25,7 +25,7 @@ The test lines both frame lists up frame by frame, compares only the frames both
 | Game | API | Frames compared | FPS diff | 1% low diff | 0.1% low diff | Pass |
 |---|---|---|---|---|---|---|
 | Rocket League | DirectX 11 | | | | | |
-| Fortnite (free, set to DirectX 12) | DirectX 12 | | | | | |
+| Godot 4.6 frame test (tools/frame-test) | DirectX 12 | 8065 | 0.00% | 0.00% | 0.00% | Yes |
 | Valorant | DirectX 11 | | | | | |
 | R.E.P.O. | DirectX 11 | | | | | |
-| CS2 (`-vulkan`) or Dota 2 | Vulkan | | | | | |
+| Godot 4.6 frame test (tools/frame-test) | Vulkan | 7565 | 0.00% | 0.01% | 0.00% | Yes |

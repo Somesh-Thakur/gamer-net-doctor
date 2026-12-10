@@ -21,7 +21,7 @@ fn reads_both_formats() {
 
 /// Frame times (ms) from our frames.csv or a PresentMon CSV (`MsBetweenPresents`, one application).
 fn frame_times(csv: &str, app: Option<&str>) -> Vec<f32> {
-    let mut lines = csv.lines();
+    let mut lines = csv.trim_start_matches('\u{feff}').lines();
     let head: Vec<&str> = lines.next().unwrap_or_default().split(',').map(str::trim).collect();
     let col = |n: &str| head.iter().position(|h| h.eq_ignore_ascii_case(n));
     if let Some(ms) = col("frame_ms") {
@@ -29,12 +29,14 @@ fn frame_times(csv: &str, app: Option<&str>) -> Vec<f32> {
     }
     let (ms, appc) = (col("MsBetweenPresents").expect("PresentMon CSV needs MsBetweenPresents"), col("Application").expect("needs Application"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').map(str::trim).collect()).collect();
-    let target = app.map(str::to_string).unwrap_or_else(|| {
-        let mut n = std::collections::HashMap::<&str, usize>::new();
-        for r in &rows { if let Some(a) = r.get(appc) { *n.entry(*a).or_default() += 1; } }
-        n.into_iter().max_by_key(|(_, c)| *c).map(|(a, _)| a.to_string()).unwrap_or_default()
-    });
-    rows.iter().filter(|r| r.get(appc) == Some(&target.as_str())).filter_map(|r| r.get(ms)?.parse().ok()).collect()
+    // One process: the one with the most frames (two windows of the same exe are separate processes).
+    let pidc = col("ProcessID").expect("needs ProcessID");
+    let mut n = std::collections::HashMap::<(&str, &str), usize>::new();
+    for r in rows.iter().filter(|r| app.is_none_or(|a| r.get(appc) == Some(&a))) {
+        if let (Some(a), Some(p)) = (r.get(appc), r.get(pidc)) { *n.entry((*a, *p)).or_default() += 1; }
+    }
+    let target = n.into_iter().max_by_key(|(_, c)| *c).map(|(k, _)| k).unwrap_or_default();
+    rows.iter().filter(|r| r.get(appc).copied() == Some(target.0) && r.get(pidc).copied() == Some(target.1)).filter_map(|r| r.get(ms)?.parse().ok()).collect()
 }
 
 /// Both tools see the same presents but start and stop at different moments. Find the shift that best lines
@@ -86,4 +88,16 @@ fn align_is_fast_on_long_runs() {
     let (a, b) = align(&ours, &pm);
     assert_eq!(a, b);
     assert!(t.elapsed().as_secs_f64() < 2.0, "align took {:?}", t.elapsed());
+}
+
+#[test]
+fn reads_presentmon_file_with_bom() {
+    let pm = "\u{feff}Application,ProcessID,MsBetweenPresents\ngodot.exe,1,16.5\n";
+    assert_eq!(frame_times(pm, None), vec![16.5]);
+}
+
+#[test]
+fn picks_one_process_not_one_name() {
+    let pm = "Application,ProcessID,MsBetweenPresents\ngodot.exe,1,99.0\ngodot.exe,2,10.0\ngodot.exe,2,11.0\n";
+    assert_eq!(frame_times(pm, None), vec![10.0, 11.0]);
 }

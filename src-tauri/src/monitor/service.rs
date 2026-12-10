@@ -21,6 +21,8 @@ const IGNORE: &[&str] = &[
     "dwm.exe", "explorer.exe", "msedgewebview2.exe", "msedge.exe", "chrome.exe", "firefox.exe", "opera.exe", "brave.exe",
     "discord.exe", "steamwebhelper.exe", "gamer-net-doctor.exe", "textinputhost.exe", "searchhost.exe", "applicationframehost.exe",
     "shellexperiencehost.exe", "startmenuexperiencehost.exe", "obs64.exe", "spotify.exe",
+    // Live wallpapers draw frames all the time.
+    "stillframe.exe", "wallpaper32.exe", "wallpaper64.exe", "lively.exe",
 ];
 
 pub struct Proc { pub name: String, pub in_game_dir: bool }
@@ -554,5 +556,20 @@ mod review_tests {
     #[test]
     fn no_pings_means_no_loss_figure() {
         assert_eq!(Core::new(1).snapshot().net.loss_pct, None);
+    }
+}
+
+#[cfg(test)]
+mod wallpaper_tests {
+    use super::*;
+    #[test]
+    fn live_wallpapers_never_start_a_session() {
+        let mut c = Core::new(1);
+        for (pid, name) in [(5, "Stillframe.exe"), (6, "wallpaper64.exe"), (7, "Lively.exe")] {
+            let t = Tick { frames: HashMap::from([(pid, vec![16.0; 60])]), procs: HashMap::from([(pid, Proc { name: name.into(), in_game_dir: false })]),
+                sample: Sample::default(), server_ms: None, gateway_ms: None, top_net: None, now: String::new() };
+            c.tick(t);
+            assert!(c.snapshot().game.is_none(), "{name}");
+        }
     }
 }
