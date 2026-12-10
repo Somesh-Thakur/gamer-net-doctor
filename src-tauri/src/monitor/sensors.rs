@@ -27,8 +27,8 @@ pub struct Sample {
     pub fan_rpm: Option<u32>,
     pub vram_used_mb: Option<f64>,
     pub vram_total_mb: Option<f64>,
-    pub ram_used_mb: f64,
-    pub ram_total_mb: f64,
+    pub ram_used_mb: Option<f64>,
+    pub ram_total_mb: Option<f64>,
     /// (pid, exe, % of total CPU), busiest first.
     #[serde(skip)]
     pub proc_cpu: Vec<(u32, String, f64)>,
@@ -184,8 +184,8 @@ impl Sensors {
         }
         if let Some(sys) = &mut self.sys {
             sys.refresh_memory();
-            s.ram_used_mb = sys.used_memory() as f64 / 1048576.0;
-            s.ram_total_mb = sys.total_memory() as f64 / 1048576.0;
+            s.ram_used_mb = Some(sys.used_memory() as f64 / 1048576.0);
+            s.ram_total_mb = Some(sys.total_memory() as f64 / 1048576.0);
             sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
             let mut procs: Vec<_> = sys.processes().iter()
                 .map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().into_owned(), p.cpu_usage() as f64 / self.cpus))
@@ -262,5 +262,13 @@ mod cost {
         let t = std::time::Instant::now();
         for _ in 0..10 { let _ = s.sample(None); }
         println!("sample(): {:.1} ms each", t.elapsed().as_secs_f64() * 100.0);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    #[test]
+    fn missing_ram_is_none() {
+        assert_eq!(super::Sample::default().ram_used_mb, None);
     }
 }

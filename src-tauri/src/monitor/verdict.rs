@@ -25,7 +25,8 @@ pub enum Kind { PingSpike, FpsDrop }
 pub struct Event { pub t: u32, pub kind: Kind, pub cause: String, pub evidence: String }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct NetWindow { pub jitter_ms: Option<f64>, pub loss_pct: f64 }
+/// `loss_pct` is `None` until a ping has been sent.
+pub struct NetWindow { pub jitter_ms: Option<f64>, pub loss_pct: Option<f64> }
 
 const SPIKE_MS: f64 = 30.0;
 
@@ -76,7 +77,7 @@ pub fn verdict_fps(s: &Second, median_fps: f64) -> (String, String) {
 /// Jitter from received pings only; lost pings (`None`) count toward loss.
 pub fn net_window(last_30: &[Option<f64>]) -> NetWindow {
     let got: Vec<f64> = last_30.iter().flatten().copied().collect();
-    NetWindow { jitter_ms: crate::stats::jitter(&got), loss_pct: crate::stats::loss_pct(last_30.len() as u32, got.len() as u32) }
+    NetWindow { jitter_ms: crate::stats::jitter(&got), loss_pct: (!last_30.is_empty()).then(|| crate::stats::loss_pct(last_30.len() as u32, got.len() as u32)) }
 }
 
 #[cfg(test)]
@@ -138,7 +139,7 @@ mod tests {
     #[test]
     fn lost_ping_is_loss_not_zero() {
         let w = net_window(&[Some(20.0), None, Some(22.0), None]);
-        assert_eq!(w.loss_pct, 50.0);
+        assert_eq!(w.loss_pct, Some(50.0));
         assert_eq!(w.jitter_ms, Some(2.0));
     }
     #[test]

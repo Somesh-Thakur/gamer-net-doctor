@@ -37,7 +37,7 @@ export type FrameStats = { fps: number; low1: number; low01: number; min_fps: nu
 export type Sample = {
   cpu_pct: number | null; cores_pct: number[]; cpu_ghz: number | null; gpu_pct: number | null; gpu_mhz: number | null;
   gpu_temp_c: number | null; gpu_power_pct: number | null; fan_rpm: number | null; vram_used_mb: number | null;
-  vram_total_mb: number | null; ram_used_mb: number; ram_total_mb: number;
+  vram_total_mb: number | null; ram_used_mb: number | null; ram_total_mb: number | null;
 };
 export type MonitorEvent = { t: number; kind: "PingSpike" | "FpsDrop"; cause: string; evidence: string };
 export type Series = (number | null)[];
@@ -48,6 +48,6 @@ export type History = {
 export type Report = { game: string; started: string; secs: number; stats: FrameStats; events: MonitorEvent[]; folder: string | null };
 export type Snapshot = {
   game: string | null; presenting: [number, string][]; live: FrameStats | null; frame_ms_10s: number[]; sample: Sample;
-  net: { jitter_ms: number | null; loss_pct: number }; server_ms: number | null; gateway_ms: number | null;
-  history: History; events: MonitorEvent[]; recording: boolean; report: Report | null;
+  net: { jitter_ms: number | null; loss_pct: number | null }; server_ms: number | null; gateway_ms: number | null;
+  history: History; events: MonitorEvent[]; recording: boolean; report: Report | null; error: string | null;
 };

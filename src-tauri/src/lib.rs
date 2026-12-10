@@ -226,6 +226,6 @@ fn monitor_open_folder(path: String) -> Result<(), String> {
     let root = std::fs::canonicalize(monitor::export::export_root()).map_err(|e| e.to_string())?;
     let dir = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
     if !dir.starts_with(&root) || !dir.is_dir() { return Err("That folder isn't a Game monitor export".into()); }
-    std::process::Command::new("explorer").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    std::process::Command::new("explorer").arg(monitor::export::plain_path(&dir)).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 

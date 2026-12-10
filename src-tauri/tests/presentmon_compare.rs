@@ -49,7 +49,8 @@ fn align(ours: &[f32], pm: &[f32]) -> (Vec<f32>, Vec<f32>) {
         if o0 >= ours.len() || p0 >= pm.len() { continue; }
         let n = (ours.len() - o0).min(pm.len() - p0);
         if n < MIN_OVERLAP.min(ours.len().min(pm.len())) { continue; }
-        let err = (0..n).map(|i| (ours[o0 + i] - pm[p0 + i]).abs() as f64).sum::<f64>() / n as f64;
+        // Score on the first 500 shared frames only: enough to lock on, and fast on long runs.
+        let err = (0..n.min(500)).map(|i| (ours[o0 + i] - pm[p0 + i]).abs() as f64).sum::<f64>() / n.min(500) as f64;
         if err < best.0 { best = (err, shift); }
     }
     let shift = best.1;
@@ -75,4 +76,14 @@ fn matches_presentmon() {
         println!("{name:>9}: ours {u:.2}  PresentMon {v:.2}  diff {:.2}%", pct(u, v));
         assert!(pct(u, v) <= 1.0, "{name} differs by more than 1%");
     }
+}
+
+#[test]
+fn align_is_fast_on_long_runs() {
+    let ours: Vec<f32> = (0..30_000).map(|i| 8.0 + ((i * 7919) % 13) as f32 * 0.3).collect();
+    let pm: Vec<f32> = ours[40..].to_vec();
+    let t = std::time::Instant::now();
+    let (a, b) = align(&ours, &pm);
+    assert_eq!(a, b);
+    assert!(t.elapsed().as_secs_f64() < 2.0, "align took {:?}", t.elapsed());
 }

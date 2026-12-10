@@ -103,6 +103,12 @@
     </div>
   {:else if access === "Ready" && !snap}
     <p class="muted">Starting the monitor…</p>
+  {:else if snap?.error}
+    <div class="card glass">
+      <h2>Game monitor couldn't start</h2>
+      <p>{snap.error}</p>
+      <button class="btn ghost" onclick={justThisTime}>Run as admin this time</button>
+    </div>
   {:else if snap}
     {#if report}
       <div class="card glass report">

@@ -37,6 +37,10 @@ impl PresentSink {
         let mut s = self.0.lock().unwrap();
         if accept(pid, source, &mut s.seen_runtime) { s.ts.entry(pid).or_default().push(qpc); }
     }
+    /// Forget processes that exited, so a reused PID (e.g. a Vulkan game) is judged afresh.
+    pub fn retain(&self, live: &HashSet<u32>) {
+        self.0.lock().unwrap().seen_runtime.retain(|p| live.contains(p));
+    }
     /// Present timestamps (QPC ticks) per PID since the last call.
     pub fn take(&self) -> HashMap<u32, Vec<u64>> {
         std::mem::take(&mut self.0.lock().unwrap().ts)
@@ -130,5 +134,18 @@ mod tests {
         v.sort();
         println!("presents per pid (count, pid): {:?}", v.iter().rev().take(5).collect::<Vec<_>>());
         assert!(v.last().is_some_and(|(n, _)| *n > 100));
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    #[test]
+    fn reused_pid_counts_kernel_presents_again() {
+        let s = PresentSink::default();
+        s.push(7, 1, Source::Runtime);
+        s.retain(&HashSet::new()); // pid 7 exited
+        s.push(7, 2, Source::Kernel); // a Vulkan game got pid 7
+        assert_eq!(s.take().get(&7), Some(&vec![1, 2]));
     }
 }

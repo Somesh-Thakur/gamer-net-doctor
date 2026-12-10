@@ -22,6 +22,12 @@ pub fn export_root() -> PathBuf {
     docs.unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Documents")).join("Gamer Net Doctor")
 }
 
+/// Path without the `\?` prefix `canonicalize` adds; Explorer doesn't understand it.
+pub fn plain_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    s.strip_prefix(r"\?\").map(str::to_string).unwrap_or(s)
+}
+
 /// Creates `want`, or "`want` (2)", "(3)"… if it already exists.
 pub fn unique_dir(want: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(want.parent().unwrap_or(want))?;
@@ -55,7 +61,7 @@ pub fn sensors_csv(rows: &[Row]) -> String {
         let cells = [
             x.t.to_string(), cell(x.fps, 1), cell(m.cpu_pct, 1), cell(m.cpu_ghz, 2), cell(m.gpu_pct, 1), cell(m.gpu_mhz, 0),
             cell(m.gpu_temp_c, 1), cell(m.gpu_power_pct, 1), m.fan_rpm.map(|f| f.to_string()).unwrap_or_default(), cell(m.vram_used_mb, 0),
-            cell(m.vram_total_mb, 0), format!("{:.0}", m.ram_used_mb), cell(x.server_ms, 1), cell(x.gateway_ms, 1),
+            cell(m.vram_total_mb, 0), cell(m.ram_used_mb, 0), cell(x.server_ms, 1), cell(x.gateway_ms, 1),
         ];
         let _ = writeln!(s, "{}", cells.join(","));
     }
@@ -98,7 +104,7 @@ mod tests {
 
     #[test]
     fn missing_values_are_empty_cells() {
-        let row = Row { second: Second { t: 3, fps: Some(60.0), ..Default::default() }, sample: Sample { cpu_pct: Some(12.5), ram_used_mb: 8000.0, ..Default::default() } };
+        let row = Row { second: Second { t: 3, fps: Some(60.0), ..Default::default() }, sample: Sample { cpu_pct: Some(12.5), ram_used_mb: Some(8000.0), ..Default::default() } };
         let csv = sensors_csv(&[row]);
         let mut lines = csv.lines();
         assert_eq!(lines.next().unwrap(), "time_s,fps,cpu_pct,cpu_ghz,gpu_pct,gpu_mhz,gpu_temp_c,gpu_power_pct,fan_rpm,vram_used_mb,vram_total_mb,ram_used_mb,server_ping_ms,gateway_ping_ms");
@@ -125,5 +131,13 @@ mod tests {
         assert_ne!(a, b);
         assert!(b.ends_with("G 2026-12-10 21-05 (2)"));
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    #[test]
+    fn explorer_gets_a_plain_path() {
+        assert_eq!(super::plain_path(std::path::Path::new(r"\?\C:\Users\a\Documents\Gamer Net Doctor\x")), r"C:\Users\a\Documents\Gamer Net Doctor\x");
     }
 }

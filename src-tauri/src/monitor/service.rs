@@ -90,6 +90,7 @@ impl Capture {
 struct Session {
     pid: u32,
     game: String,
+    in_game_dir: bool,
     started: String,
     frames: Vec<f32>,
     sec_frames: VecDeque<usize>,
@@ -117,6 +118,8 @@ pub struct Snapshot {
     pub events: Vec<Event>,
     pub recording: bool,
     pub report: Option<Report>,
+    /// Set when the monitor couldn't start (for example Windows refused the ETW session).
+    pub error: Option<String>,
 }
 
 pub struct Core {
@@ -136,6 +139,7 @@ pub struct Core {
     pub last_session: Option<Capture>,
     /// A recording that just ended, waiting to be written to disk.
     pub pending_recording: Option<Capture>,
+    pub error: Option<String>,
 }
 
 fn push<T>(q: &mut VecDeque<T>, v: T, cap: usize) {
@@ -166,6 +170,7 @@ impl Core {
             report: None,
             last_session: None,
             pending_recording: None,
+            error: None,
         }
     }
 
@@ -187,8 +192,8 @@ impl Core {
             s.gone = if t.procs.contains_key(&s.pid) { 0 } else { s.gone + 1 };
             s.idle = if t.frames.get(&s.pid).is_some_and(|f| !f.is_empty()) { 0 } else { s.idle + 1 };
             let picked_other = self.picked.is_some_and(|p| p != s.pid && presenting.iter().any(|x| x.0 == p));
-            // A launcher that stopped presenting while a real game presents.
-            let launcher_handoff = s.idle >= GONE_SECS && presenting.iter().any(|x| x.0 != s.pid && x.3);
+            // A real game (in a game folder) takes over from a launcher that stopped presenting, or at once from a non-game app.
+            let launcher_handoff = (s.idle >= GONE_SECS || !s.in_game_dir) && presenting.iter().any(|x| x.0 != s.pid && x.3);
             if s.gone >= GONE_SECS || picked_other || launcher_handoff { out.extend(self.end_session()); }
         }
         if self.session.is_none() {
@@ -197,7 +202,7 @@ impl Core {
                 .or_else(|| presenting.iter().find(|x| x.2 >= FALLBACK_MIN_FRAMES));
             if let Some(c) = cand {
                 self.session = Some(Session {
-                    pid: c.0, game: c.1.clone(), started: t.now.clone(), frames: vec![], sec_frames: VecDeque::new(), rows: vec![],
+                    pid: c.0, game: c.1.clone(), in_game_dir: c.3, started: t.now.clone(), frames: vec![], sec_frames: VecDeque::new(), rows: vec![],
                     events: vec![], gone: 0, idle: 0, in_spike: false, in_drop: false,
                 });
                 self.report = None;
@@ -248,7 +253,7 @@ impl Core {
         for (q, v) in [
             (&mut h.fps, fps), (&mut h.cpu, x.cpu_pct), (&mut h.ghz, x.cpu_ghz), (&mut h.gpu, x.gpu_pct), (&mut h.gpu_mhz, x.gpu_mhz),
             (&mut h.gpu_temp, x.gpu_temp_c), (&mut h.gpu_power, x.gpu_power_pct), (&mut h.fan, x.fan_rpm.map(f64::from)),
-            (&mut h.vram, x.vram_used_mb), (&mut h.ram, Some(x.ram_used_mb)), (&mut h.server, t.server_ms), (&mut h.gateway, t.gateway_ms),
+            (&mut h.vram, x.vram_used_mb), (&mut h.ram, x.ram_used_mb), (&mut h.server, t.server_ms), (&mut h.gateway, t.gateway_ms),
         ] { push(q, v, HISTORY); }
         push(&mut self.pings, t.server_ms, PING_WINDOW);
         (self.server_ms, self.gateway_ms) = (t.server_ms, t.gateway_ms);
@@ -323,6 +328,7 @@ impl Core {
             events: self.session.as_ref().map(|s| s.events.clone()).unwrap_or_default(),
             recording: self.recording.is_some(),
             report: self.report.clone(),
+            error: self.error.clone(),
         }
     }
 }
@@ -464,7 +470,12 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
     for p in present::providers(sink.clone()) { tb = tb.enable(p); }
     let _present_trace = match tb.start_and_process() {
         Ok(t) => t,
-        Err(e) => { let _ = app.emit("monitor-error", format!("Couldn't read frame timings from Windows: {e:?}")); return; }
+        Err(e) => {
+            let msg = format!("Couldn't read frame timings from Windows ({e:?}). Try \"Just this time\" to run as admin.");
+            core.lock().unwrap().error = Some(msg.clone());
+            let _ = app.emit("monitor-error", msg);
+            return;
+        }
     };
     // Optional: without it, "<app> was using your internet" can't be told.
     let net_bytes: Arc<Mutex<HashMap<u32, u64>>> = Arc::default();
@@ -488,6 +499,7 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
             (pid, f)
         }).collect();
         prev.retain(|pid, _| all.contains_key(pid));
+        sink.retain(&all.keys().copied().collect());
         let names: HashMap<u32, String> = all.iter().map(|(p, (n, _))| (*p, n.clone())).collect();
         let bytes = std::mem::take(&mut *net_bytes.lock().unwrap());
         let procs = all.into_iter()
@@ -508,5 +520,39 @@ fn run(app: tauri::AppHandle, core: Shared, regions: Vec<crate::regions::Region>
         }
         let _ = app.emit("monitor-tick", snap);
         std::thread::sleep(std::time::Duration::from_secs(1).saturating_sub(started.elapsed()));
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    fn procs(list: &[(u32, &str, bool)]) -> HashMap<u32, Proc> {
+        list.iter().map(|(p, n, g)| (*p, Proc { name: n.to_string(), in_game_dir: *g })).collect()
+    }
+    fn tick(p: HashMap<u32, Proc>, frames: &[(u32, usize)]) -> Tick {
+        Tick { frames: frames.iter().map(|(pid, n)| (*pid, vec![10.0; *n])).collect(), procs: p, sample: Sample::default(),
+            server_ms: None, gateway_ms: None, top_net: None, now: "2026-12-10 21-05".into() }
+    }
+
+    #[test]
+    fn game_takes_over_from_video_player() {
+        let mut c = Core::new(1);
+        c.tick(tick(procs(&[(5, "vlc.exe", false)]), &[(5, 60)]));
+        assert_eq!(c.snapshot().game.as_deref(), Some("vlc.exe"));
+        c.tick(tick(procs(&[(5, "vlc.exe", false), (7, "re2.exe", true)]), &[(5, 60), (7, 90)]));
+        c.tick(tick(procs(&[(5, "vlc.exe", false), (7, "re2.exe", true)]), &[(5, 60), (7, 90)]));
+        assert_eq!(c.snapshot().game.as_deref(), Some("re2.exe"));
+    }
+
+    #[test]
+    fn failed_start_is_reported_not_an_empty_dashboard() {
+        let mut c = Core::new(1);
+        c.error = Some("Couldn't read frame timings".into());
+        assert_eq!(c.snapshot().error.as_deref(), Some("Couldn't read frame timings"));
+    }
+
+    #[test]
+    fn no_pings_means_no_loss_figure() {
+        assert_eq!(Core::new(1).snapshot().net.loss_pct, None);
     }
 }
